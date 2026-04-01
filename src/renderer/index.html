@@ -1,0 +1,713 @@
+
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';">
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MR SMARTPARKING</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- Wizard primera instalación: crear usuario administrador -->
+  <div id="wizardView" class="center hidden">
+    <div class="card login" style="max-width:400px;">
+      <div class="brand">
+        <img src="../../assets/logo_round.png" class="logoimg" alt="logo" />
+        <div>
+          <h1>MR SMARTPARKING</h1>
+          <p class="muted">Configura tu usuario administrador</p>
+        </div>
+      </div>
+      <form id="wizardForm" class="form" autocomplete="off">
+        <label for="wizardEmail">Correo del administrador</label>
+        <input id="wizardEmail" type="text" autocomplete="off" placeholder="admin@ejemplo.com" required />
+        <label for="wizardPassword">Contraseña</label>
+        <input id="wizardPassword" type="password" autocomplete="off" placeholder="Mínimo 4 caracteres" required minlength="4" />
+        <label for="wizardPasswordConfirm">Confirmar contraseña</label>
+        <input id="wizardPasswordConfirm" type="password" autocomplete="off" placeholder="Repite la contraseña" required />
+        <p id="wizardHint" class="muted small" style="margin:0 0 12px;"></p>
+        <button class="primary" type="submit">Crear y continuar</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="loginView" class="center">
+    <div class="card login">
+      <div class="brand">
+        <img src="../../assets/logo_round.png" class="logoimg" alt="logo" />
+        <div>
+          <h1>MR SMARTPARKING</h1>
+          <p class="muted">Inicia sesión con tu usuario y contraseña</p>
+        </div>
+      </div>
+
+      <form id="loginForm" class="form" autocomplete="off" onsubmit="return false;">
+        <label for="loginUsername">Usuario</label>
+        <input id="loginUsername" type="text" autocomplete="off" placeholder="admin@local" />
+        <label for="loginPassword">Clave</label>
+        <input id="loginPassword" type="password" autocomplete="off" placeholder="admin123" />
+        <p id="loginHint" class="login-hint muted small" style="margin-top:8px;min-height:1.4em;visibility:visible;" role="alert"></p>
+        <button class="primary" id="loginSubmitBtn" type="button">Entrar</button>
+      </form>
+      <p class="muted small" style="margin-top:8px;">
+        <button type="button" id="btnForgotPassword" class="link">¿Olvidaste tu contraseña?</button>
+      </p>
+      <p id="loginClientHint" class="muted small" style="margin-top:12px; display:none;">Esta PC está conectada al servidor. Usa los mismos usuario y clave creados en el PC servidor (Configuración → Usuarios).</p>
+    </div>
+  </div>
+
+  <div id="appView" class="app hidden">
+    <aside class="sidebar">
+      <div class="side-top">
+        <img src="../../assets/logo_round.png" class="logoimg" alt="logo" />
+        <div>
+          <div class="title">MR SMARTPARKING</div>
+          <div class="muted small" id="userLabel">-</div>
+          <div class="muted small" id="roleLabel">-</div>
+        </div>
+      </div>
+
+      <div class="nav">
+        <button class="navbtn active" data-view="viewEntry">Entrada</button>
+        <button class="navbtn" data-view="viewExit" id="navExit">Salida / Cobro</button>
+        <button class="navbtn" data-view="viewCash" id="navCash">Caja</button>
+        <button class="navbtn" data-view="viewDashboard" id="navDashboard">Dashboard</button>
+        <button class="navbtn" data-view="viewReports">Reportes</button>
+        <button class="navbtn" data-view="viewSubscribers" id="navSubscribers">Abonados</button>
+        <button class="navbtn" data-view="viewReservations" id="navReservations">Reservas</button>
+        <button class="navbtn" data-view="viewTariffs" id="navTariffs">Tarifas</button>
+        <button class="navbtn" data-view="viewSites" id="navSites">Sedes</button>
+        <button class="navbtn" data-view="viewSettings" id="navSettings">Configuración</button>
+        <button class="navbtn" data-view="viewUsers" id="navUsers">Usuarios</button>
+        <button class="navbtn" data-view="viewBackup" id="navBackup">Backup</button>
+      </div>
+
+      <div class="side-bottom">
+        <button class="secondary" id="btnChangePass">Cambiar clave</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- Entrada -->
+      <section id="viewEntry" class="view">
+        <h2>Entrada de vehículo</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Registrar entrada</h3>
+            <form id="entryForm" class="form">
+              <label for="entryPlate">Placa</label>
+              <input id="entryPlate" placeholder="ABC123" />
+              <div id="entryReservationNotice" class="muted small" style="margin:6px 0;min-height:1.2em;"></div>
+              <label for="entryType">Tipo</label>
+              <select id="entryType" aria-label="Tipo de vehículo">
+                <option value="CARRO">CARRO</option>
+                <option value="MOTO">MOTO</option>
+              </select>
+              <label for="entryNotes">Notas</label>
+              <input id="entryNotes" placeholder="Opcional" />
+              <button class="primary" type="submit">Guardar entrada</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="row">
+              <h3>Vehículos activos</h3>
+              <button class="secondary" id="btnRefreshActive">Actualizar</button>
+            </div>
+            <label for="filterActive" class="sr-only">Buscar placa</label>
+            <input id="filterActive" placeholder="Buscar placa..." aria-label="Buscar placa en vehículos activos" />
+            <div id="activeList" class="list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Salida -->
+      <section id="viewExit" class="view hidden">
+        <h2>Salida / Cobro</h2>
+
+        <div class="grid2">
+          <div class="card">
+            <h3>Buscar por placa</h3>
+            <div class="form">
+              <label for="exitPlate">Placa</label>
+              <input id="exitPlate" placeholder="ABC123" />
+              <button class="secondary" id="btnFindByPlate" type="button">Buscar</button>
+            </div>
+
+            <div class="sep"></div>
+            <h3>Activos</h3>
+            <div id="exitActiveList" class="list"></div>
+          </div>
+
+          <div class="card">
+            <h3>Detalle de cobro</h3>
+            <div id="exitDetail" class="muted">Selecciona un vehículo para calcular.</div>
+
+            <div id="exitActions" class="hidden">
+              <div class="sep"></div>
+              <label for="paymentMethod">Método de pago</label>
+              <select id="paymentMethod" aria-label="Método de pago">
+                <option value="EFECTIVO">EFECTIVO</option>
+                <option value="TRANSFERENCIA">TRANSFERENCIA</option>
+                <option value="TARJETA">TARJETA</option>
+              </select>
+
+              <div class="row">
+                <button class="primary" id="btnConfirmExit" type="button">Confirmar salida</button>
+                <button class="secondary" id="btnPrintTicket" type="button">Ver ticket</button>
+          <button class="secondary" id="btnReprintLast">Reimprimir último</button>
+              </div>
+            </div>
+
+            <div class="sep"></div>
+            <div class="muted small" id="shiftHint"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Caja -->
+      <section id="viewCash" class="view hidden">
+        <h2>Caja</h2>
+
+        <div class="grid2">
+          <div class="card">
+            <div class="row">
+              <h3>Caja (turno)</h3>
+              <button class="secondary" id="btnRefreshCash" type="button">Actualizar</button>
+            </div>
+
+            <div id="shiftBox" class="shiftbox"></div>
+
+            <div class="sep"></div>
+            <h3>Resumen</h3>
+            <div id="cashSummary"></div>
+            <div class="sep"></div>
+            <h3>Aprobaciones de egresos (ADMIN)</h3>
+            <div id="cashApprovals" class="list"></div>
+          </div>
+
+          <div class="card">
+            <h3>Ingreso / Egreso</h3>
+            <form id="movementForm" class="form">
+              <label for="movementType">Tipo</label>
+              <select id="movementType" aria-label="Tipo de movimiento">
+                <option value="INCOME">Ingreso</option>
+                <option value="EXPENSE">Egreso</option>
+              </select>
+              <label for="movementConcept">Concepto</label>
+              <input id="movementConcept" placeholder="Ej: compra rollo..." />
+              <label for="movementAmount">Monto</label>
+              <input id="movementAmount" type="number" inputmode="decimal" placeholder="5000" />
+              <button class="primary" type="submit">Guardar movimiento</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- Dashboard -->
+      <section id="viewDashboard" class="view hidden">
+        <h2>Dashboard</h2>
+        <div class="card">
+          <div id="dashboardContent" class="grid2" style="gap:20px;">
+            <div class="card" style="background:var(--card-bg);">
+              <h3>Ocupación</h3>
+              <div id="dashboardOcupados" class="muted">-</div>
+              <div id="dashboardLibres" class="muted small"></div>
+            </div>
+            <div class="card" style="background:var(--card-bg);">
+              <h3>Ingresos hoy</h3>
+              <div id="dashboardIngresos" class="muted">-</div>
+            </div>
+          </div>
+          <div style="margin-top:12px;">
+            <button class="secondary" id="btnRefreshDashboard" type="button">Actualizar</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Reportes -->
+      <section id="viewReports" class="view hidden">
+        <h2>Reportes</h2>
+        <div class="card">
+          <div class="row">
+            <div class="form inline">
+              <div>
+                <label for="repFrom">Desde</label>
+                <input id="repFrom" type="date" aria-label="Fecha desde" />
+              </div>
+              <div>
+                <label for="repTo">Hasta</label>
+                <input id="repTo" type="date" aria-label="Fecha hasta" />
+              </div>
+              <div style="align-self:end;">
+                <button class="primary" id="btnLoadReports" type="button">Cargar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sep"></div>
+          <h3>Reimpresión / Búsqueda de ticket</h3>
+          <div class="form inline" style="align-items:end; flex-wrap:wrap; gap:10px;">
+            <div>
+              <label for="searchTicketNo">Ticket #</label>
+              <input id="searchTicketNo" placeholder="Ej: 102" inputmode="numeric" aria-label="Número de ticket" />
+            </div>
+            <div>
+              <label for="searchPlate">Placa</label>
+              <input id="searchPlate" placeholder="ABC123" aria-label="Placa para búsqueda" />
+            </div>
+            <div>
+              <button class="secondary" id="btnSearchTickets" type="button">Buscar</button>
+            </div>
+          </div>
+          <div id="searchResults" class="list" style="margin-top:10px;"></div>
+
+          <div class="sep"></div>
+          <h3>Historial por placa</h3>
+          <div class="form inline" style="align-items:end; gap:10px;">
+            <div>
+              <label for="historyPlate">Placa</label>
+              <input id="historyPlate" placeholder="ABC123" aria-label="Placa para historial" />
+            </div>
+            <button class="secondary" id="btnHistoryPlate" type="button">Buscar historial</button>
+          </div>
+          <div id="historyPlateResults" class="list" style="margin-top:10px;"></div>
+
+          <div class="sep"></div>
+          <h3>Cobros</h3>
+          <div class="row" style="gap:8px; margin-bottom:8px;">
+            <button class="secondary" id="btnExportTxCsv" type="button">Exportar Cobros (CSV)</button>
+            <button class="secondary" id="btnExportTxExcel" type="button">Exportar Cobros (Excel)</button>
+            <button class="secondary" id="btnExportMovCsv" type="button">Exportar Movimientos (CSV)</button>
+            <button class="secondary" id="btnExportMovExcel" type="button">Exportar Movimientos (Excel)</button>
+          </div>
+          <div id="reportTx" class="list"></div>
+
+          <div class="sep"></div>
+          <h3>Movimientos</h3>
+          <div id="reportMov" class="list"></div>
+        </div>
+      </section>
+
+      <!-- Config -->
+      <!-- Abonados -->
+      <section id="viewSubscribers" class="view hidden">
+        <h2>Abonados (mensualidades)</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Crear abonado</h3>
+            <form id="subForm" class="form">
+              <label for="subName">Nombre</label>
+              <input id="subName" placeholder="Juan Pérez" />
+              <label for="subPlate">Placa (principal)</label>
+              <input id="subPlate" placeholder="ABC123" />
+              <label for="subPlatesExtra">Placas adicionales (separadas por coma)</label>
+              <input id="subPlatesExtra" placeholder="XYZ987, MNO456" />
+              <label for="subExpires">Vence (YYYY-MM-DD)</label>
+              <input id="subExpires" placeholder="2026-01-31" />
+              <label for="subSpecial">Tarifa especial por hora (opcional)</label>
+              <input id="subSpecial" type="number" placeholder="0" />
+              <button class="primary" type="submit">Guardar abonado</button>
+            </form>
+            <div class="muted small">Tip: si no pones tarifa especial, el abonado no paga al salir (0).</div>
+          </div>
+          <div class="card">
+            <div class="row">
+              <h3>Lista</h3>
+              <button class="secondary" id="btnRefreshSubs" type="button">Actualizar</button>
+            </div>
+            <div class="row" style="gap:8px;">
+              <label for="subFilter" class="sr-only">Buscar abonado</label>
+              <input id="subFilter" placeholder="Buscar placa / nombre" aria-label="Buscar por placa o nombre" />
+            </div>
+            <div id="subList" class="list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Reservas -->
+      <section id="viewReservations" class="view hidden">
+        <h2>Reservas</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Nueva reserva</h3>
+            <form id="reservationForm" class="form">
+              <label for="resPlate">Placa</label>
+              <input id="resPlate" placeholder="ABC123" required />
+              <label for="resVehicleType">Tipo de vehículo</label>
+              <select id="resVehicleType" aria-label="Tipo de vehículo">
+                <option value="CARRO">CARRO</option>
+                <option value="MOTO">MOTO</option>
+              </select>
+              <label for="resStart">Fecha y hora inicio</label>
+              <input id="resStart" type="datetime-local" required aria-label="Fecha y hora de inicio" />
+              <label for="resEnd">Fecha y hora fin</label>
+              <input id="resEnd" type="datetime-local" required aria-label="Fecha y hora de fin" />
+              <label for="resNotes">Notas (opcional)</label>
+              <input id="resNotes" placeholder="Ej: Cliente VIP" />
+              <button class="primary" type="submit">Crear reserva</button>
+            </form>
+            <div class="muted small" style="margin-top:8px;">La reserva queda pendiente hasta que el vehículo ingrese o se cancele.</div>
+          </div>
+          <div class="card">
+            <div class="row">
+              <h3>Lista de reservas</h3>
+              <button class="secondary" id="btnRefreshReservations" type="button">Actualizar</button>
+            </div>
+            <div class="form inline" style="align-items:center; gap:10px; margin-bottom:10px;">
+              <label for="reservationFilter" class="muted small">Estado</label>
+              <select id="reservationFilter" aria-label="Filtrar reservas por estado">
+                <option value="PENDING">Pendientes</option>
+                <option value="USED">Usadas</option>
+                <option value="CANCELLED">Canceladas</option>
+              </select>
+            </div>
+            <div id="reservationList" class="list"></div>
+            <div class="muted small" id="reservationHint" style="margin-top:8px;">Reservas de la sede actual según el filtro.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tarifas avanzadas -->
+      <section id="viewTariffs" class="view hidden">
+        <h2>Tarifas avanzadas</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Perfiles</h3>
+            <div class="row" style="gap:8px; flex-wrap:wrap;">
+              <label for="tariffVehicleType" class="sr-only">Tipo de vehículo</label>
+              <select id="tariffVehicleType" aria-label="Tipo de vehículo para perfiles de tarifa">
+                <option value="CARRO">CARRO</option>
+                <option value="MOTO">MOTO</option>
+              </select>
+              <button class="secondary" id="btnRefreshTariffs" type="button">Actualizar</button>
+              <button class="primary" id="btnNewTariff" type="button">Nuevo perfil</button>
+            </div>
+            <div id="tariffList" class="list"></div>
+            <div class="muted small" style="margin-top:8px;">Activa un perfil para que aplique al cobro. Puedes usar Modo por horas o por rangos (0–30, 30–60...).</div>
+          </div>
+
+          <div class="card">
+            <h3>Editor</h3>
+            <div class="muted small" id="tariffEditorHint">Selecciona un perfil.</div>
+            <div id="tariffEditor" class="hidden">
+              <div class="form">
+                <label for="tariffName">Nombre</label>
+                <input id="tariffName" aria-label="Nombre del perfil de tarifa" />
+
+                <label for="tariffMode">Modo</label>
+                <select id="tariffMode" aria-label="Modo de tarifa (por hora o por rangos)">
+                  <option value="HOURLY">Por hora (según horario)</option>
+                  <option value="BRACKETS">Por rangos (minutos)</option>
+                </select>
+
+                <label for="tariffDailyCap">Tope máximo diario (opcional)</label>
+                <input id="tariffDailyCap" type="number" placeholder="0" aria-label="Tope máximo diario" />
+
+                <div class="sep"></div>
+
+                <div id="tariffHourlyBox">
+                  <div class="row"><h4>Horarios</h4><button class="secondary" id="btnAddWindow" type="button">+ Horario</button></div>
+                  <div id="tariffWindows"></div>
+                  <div class="muted small">Puedes agregar un horario FESTIVO (type=FESTIVO) para festivos. Los festivos se configuran en Configuración.</div>
+                </div>
+
+                <div id="tariffBracketsBox" class="hidden">
+                  <div class="row"><h4>Rangos</h4><button class="secondary" id="btnAddBracket" type="button">+ Rango</button></div>
+                  <div id="tariffBrackets"></div>
+                </div>
+
+                <div class="row" style="justify-content:flex-end; gap:10px;">
+                  <button class="secondary" id="btnCloseTariffEditor" type="button">Cerrar</button>
+                  <button class="secondary" id="btnSaveTariff" type="button">Guardar</button>
+                  <button class="primary" id="btnSetActiveTariff" type="button">Activar</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sedes -->
+      <section id="viewSites" class="view hidden">
+        <h2>Sedes</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Nueva sede</h3>
+            <form id="siteForm" class="form">
+              <label for="siteName">Nombre</label>
+              <input id="siteName" placeholder="Sede Centro" />
+              <label for="siteAddress">Dirección</label>
+              <input id="siteAddress" placeholder="Cra 10 # 12-34" />
+              <label for="siteCapacityMax">Capacidad máxima (vacío = sin límite)</label>
+              <input id="siteCapacityMax" type="number" min="0" placeholder="Ej: 50" />
+              <button class="primary" type="submit">Crear sede</button>
+            </form>
+            <div class="muted small">Cada sede tiene su consecutivo de tickets. Capacidad máxima: al llenarse no se permiten más entradas.</div>
+          </div>
+          <div class="card">
+            <div class="row">
+              <h3>Lista</h3>
+              <button class="secondary" id="btnRefreshSites" type="button">Actualizar</button>
+            </div>
+            <div class="muted small">Sede activa para esta PC: <b id="currentSiteLabel">-</b></div>
+            <div id="siteList" class="list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="viewSettings" class="view hidden">
+        <h2>Configuración</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Tarifas y cobro</h3>
+            <form id="settingsForm" class="form">
+              <label for="setCurrency">Moneda</label>
+              <select id="setCurrency" aria-label="Moneda">
+                <option value="COP">COP</option>
+                <option value="USD">USD</option>
+              </select>
+
+              <label for="setCarHour">Tarifa carro (por hora)</label>
+              <input id="setCarHour" type="number" inputmode="decimal" aria-label="Tarifa carro por hora" />
+
+              <label for="setMotoHour">Tarifa moto (por hora)</label>
+              <input id="setMotoHour" type="number" inputmode="decimal" aria-label="Tarifa moto por hora" />
+
+              <label for="setBillingMode">Modo de cobro</label>
+              <select id="setBillingMode" aria-label="Modo de cobro">
+                <option value="HOUR_UP">Hora redondeada (hacia arriba)</option>
+                <option value="FRAC_15">Fracción 15 min (hacia arriba)</option>
+                <option value="FRAC_30">Fracción 30 min (hacia arriba)</option>
+                <option value="MINUTE">Por minuto (exacto)</option>
+              </select>
+
+              <label for="setMinBill">Mínimo a cobrar (min)</label>
+              <select id="setMinBill" aria-label="Mínimo a cobrar en minutos">
+                <option value="0">0</option>
+                <option value="15">15</option>
+                <option value="30">30</option>
+                <option value="60">60</option>
+              </select>
+
+              <label for="setMinutesGrace">Minutos de cortesía (0 = sin cortesía)</label>
+              <input id="setMinutesGrace" type="number" min="0" placeholder="0" />
+
+              <label for="setTicketHeader">Encabezado ticket</label>
+              <input id="setTicketHeader" aria-label="Encabezado del ticket" placeholder="MR SMARTPARKING" />
+
+              <h3 style="margin:12px 0 6px;">Datos de la empresa en el ticket</h3>
+              <p class="muted small" style="margin:-2px 0 8px;">El cliente puede poner nombre, NIT y logo de su empresa para que salgan en el ticket.</p>
+              <label for="setTicketCompanyName">Nombre de la empresa</label>
+              <input id="setTicketCompanyName" aria-label="Nombre de la empresa en el ticket" placeholder="Mi Parqueadero S.A.S." />
+              <label for="setTicketNit">NIT</label>
+              <input id="setTicketNit" aria-label="NIT en el ticket" placeholder="900.123.456-7" />
+              <label>Logo (imagen)</label>
+              <div class="row" style="gap:10px; align-items:center; flex-wrap:wrap;">
+                <input id="setTicketLogoFile" type="file" accept="image/*" aria-label="Seleccionar logo" style="max-width:220px;" />
+                <button type="button" class="secondary" id="btnRemoveTicketLogo">Quitar logo</button>
+              </div>
+              <div id="setTicketLogoPreview" style="margin-top:6px; min-height:40px;"></div>
+
+              <label for="setTicketFooter">Pie ticket</label>
+              <input id="setTicketFooter" aria-label="Pie del ticket" placeholder="Gracias por su visita" />
+
+              <div class="sep"></div>
+              <h3 style="margin:6px 0 0;">Impresión</h3>
+
+              <label for="setPrintMode">Modo impresión (por defecto)</label>
+              <select id="setPrintMode" aria-label="Modo de impresión">
+                <option value="WINDOWS">Windows (recomendado)</option>
+                <option value="ESCPOS">Térmica ESC/POS (PRO)</option>
+              </select>
+
+              <label for="setPaperWidth">Papel térmico</label>
+              <select id="setPaperWidth" aria-label="Ancho de papel térmico">
+                <option value="58">58mm</option>
+                <option value="80">80mm</option>
+              </select>
+
+              <label for="setWindowsPrinter">Impresora Windows</label>
+              <select id="setWindowsPrinter" aria-label="Impresora Windows"></select>
+              <div class="muted small">Si usas USB o multifuncional, deja modo Windows.</div>
+
+              <div id="escposBox" class="card" style="margin-top:10px;">
+                <div class="muted">ESC/POS (Red/LAN) recomendado para ticket perfecto con corte.</div>
+                <label for="setEscposConn">Conexión</label>
+                <select id="setEscposConn" aria-label="Conexión ESC/POS">
+                  <option value="NETWORK">RED/LAN (IP)</option>
+                  <option value="USB">USB (usa Windows en la mayoría de casos)</option>
+                </select>
+                <label for="setEscposIp">IP impresora</label>
+                <input id="setEscposIp" placeholder="192.168.1.50" />
+                <label for="setEscposPort">Puerto</label>
+                <input id="setEscposPort" placeholder="9100" />
+              </div>
+
+              <button class="primary" type="submit">Guardar configuración</button>
+            
+<div class="card" style="margin-top:14px;">
+  <h3>LAN (multi-PC)</h3>
+  <p class="muted" style="margin-top:-6px;">Para múltiples computadores sin internet. En una PC pon <b>HOST</b> (servidor). En las otras pon <b>CLIENT</b> y escribe la URL del servidor (ej: http://192.168.1.50:4545). Reinicia la app para aplicar.</p>
+  <div class="grid2">
+    <div>
+      <label for="lanMode">Modo</label>
+      <select id="lanMode" aria-label="Modo LAN (LOCAL, HOST o CLIENT)">
+        <option value="LOCAL">LOCAL (solo esta PC)</option>
+        <option value="HOST">HOST (servidor en esta PC)</option>
+        <option value="CLIENT">CLIENT (conectar a servidor)</option>
+      </select>
+    </div>
+    <div>
+      <label for="lanServerUrl">Server URL</label>
+      <input id="lanServerUrl" placeholder="http://192.168.1.50:4545" />
+    </div>
+  </div>
+  <button type="button" class="secondary" id="btnSaveLan">Guardar LAN</button>
+  <div class="muted" id="lanInfo" style="margin-top:8px;"></div>
+</div>
+
+<div class="card" style="margin-top:14px; background:var(--bg-secondary, #111827); border:1px solid var(--border, #374151);">
+  <h3 style="margin-top:0;">Cómo conectar varios PC o sedes (usuario y clave)</h3>
+  <ol class="muted" style="margin:0 0 0 1.2em; padding:0; line-height:1.6;">
+    <li><strong>Primera instalación (PC servidor):</strong> Instala el software, activa la licencia e inicia sesión. Si es la primera vez, el sistema crea un usuario administrador; crea o cambia la clave en <b>Usuarios</b>. En Configuración → LAN elige <b>HOST</b>, Guardar LAN y <b>reinicia la app</b>. Esta PC tendrá la única base de datos.</li>
+    <li><strong>Crear usuarios y roles:</strong> En esta misma PC (HOST) ve a <b>Usuarios</b>, crea los que necesites (Cajeros, Operadores, otro Admin) con su correo y clave temporal. Esos usuarios y claves quedan guardados en el servidor.</li>
+    <li><strong>Otras PC o sedes (clientes):</strong> Instala el software en cada PC, activa la licencia. En Configuración → LAN elige <b>CLIENT</b>, en Server URL escribe la dirección del PC servidor (ej: <code>http://192.168.1.50:4545</code>). Guardar LAN y <b>reinicia la app</b>.</li>
+    <li><strong>Iniciar sesión en cada PC:</strong> En cada PC cliente, en la pantalla de login usa <b>los mismos usuarios y claves</b> que creaste en el servidor (cajero@local, operador@local, etc.). Cada uno verá solo lo que permite su rol (Cajero, Operador, Admin).</li>
+  </ol>
+  <p class="muted small" style="margin:10px 0 0 0;">Resumen: un solo PC (HOST) tiene la base de datos y los usuarios. El resto (CLIENT) se conectan a ese PC por la red; usuario y clave son los mismos en todos.</p>
+</div>
+</form>
+          </div>
+
+          <div class="card">
+            <h3>Info</h3>
+            <div id="appInfo" class="muted"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Usuarios -->
+      <section id="viewUsers" class="view hidden">
+        <h2>Usuarios</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Crear usuario</h3>
+            <form id="userForm" class="form">
+              <label for="newUserEmail">Correo</label>
+              <input id="newUserEmail" placeholder="cajero@local" />
+              <label for="newUserRole">Rol</label>
+              <select id="newUserRole" aria-label="Rol del usuario">
+                <option value="CAJERO">CAJERO</option>
+                <option value="OPERADOR">OPERADOR</option>
+                <option value="ADMIN">ADMIN</option>
+              </select>
+              <label for="newUserPass">Clave temporal (opcional)</label>
+              <input id="newUserPass" placeholder="123456" />
+              <button class="primary" type="submit">Crear</button>
+            </form>
+            <div class="muted small" id="userCreateHint"></div>
+          </div>
+
+          <div class="card">
+            <div class="row">
+              <h3>Lista</h3>
+              <button class="secondary" id="btnRefreshUsers" type="button">Actualizar</button>
+            </div>
+            <div id="userList" class="list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Backup -->
+      <section id="viewBackup" class="view hidden">
+        <h2>Backup</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Backup automático</h3>
+            <p class="muted">Se crea un backup diario y se guardan los últimos 30. También puedes exportar a una USB.</p>
+            <div class="row" style="gap:10px; flex-wrap:wrap;">
+              <button class="secondary" id="btnRefreshBackups" type="button">Actualizar lista</button>
+              <button class="primary" id="btnExportBackup" type="button">Exportar a carpeta/USB</button>
+            </div>
+            <div id="backupList" class="list" style="margin-top:10px;"></div>
+          </div>
+          <div class="card">
+            <h3>Restaurar</h3>
+            <p class="muted">Puedes restaurar desde un backup guardado o desde un archivo .db. Luego reinicia la app.</p>
+            <div class="row" style="gap:10px; flex-wrap:wrap;">
+              <button class="secondary" id="btnRestoreFromFile" type="button">Restaurar desde archivo</button>
+              <button class="secondary" id="btnExportDb" type="button">Exportar DB (manual)</button>
+              <button class="secondary" id="btnImportDb" type="button">Importar DB (manual)</button>
+            </div>
+            <div class="muted small" id="backupHint" style="margin-top:8px;"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Ticket overlay -->
+  <div id="ticketOverlay" class="overlay hidden">
+    <div class="ticket">
+      <div id="ticketBody"></div>
+      <div class="row" style="justify-content:center; gap:10px; margin-top:10px; flex-wrap:wrap;">
+        <label for="ticketPrintMode" class="sr-only">Modo impresión</label>
+        <select id="ticketPrintMode" class="secondary" aria-label="Modo de impresión del ticket">
+          <option value="WINDOWS">Windows</option>
+          <option value="ESCPOS">ESC/POS</option>
+        </select>
+        <label for="ticketPaperWidth" class="sr-only">Ancho papel</label>
+        <select id="ticketPaperWidth" class="secondary" aria-label="Ancho de papel">
+          <option value="58">58mm</option>
+          <option value="80">80mm</option>
+        </select>
+        <label for="ticketWindowsPrinter" class="sr-only">Impresora Windows</label>
+        <select id="ticketWindowsPrinter" class="secondary" aria-label="Impresora Windows"></select>
+      </div>
+      <div class="row" style="justify-content:center; gap:10px; margin-top:12px;">
+        <button class="primary" id="btnTicketPrint" type="button">Imprimir</button>
+        <button class="secondary" id="btnTicketClose" type="button">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Change password dialog -->
+  <dialog id="passDialog" class="dialog">
+    <form method="dialog" class="card">
+      <h3>Cambiar clave</h3>
+      <div class="form">
+        <label for="oldPass">Clave actual</label>
+        <input id="oldPass" type="password" />
+        <label for="newPass">Nueva clave</label>
+        <input id="newPass" type="password" />
+        <label for="newPass2">Repetir nueva clave</label>
+        <input id="newPass2" type="password" />
+      </div>
+      <div class="row">
+        <button type="submit" class="secondary" value="cancel">Cancelar</button>
+        <button type="submit" class="primary" id="btnSavePass" value="ok">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Generic modal (replaces window.prompt/confirm which may not work in Electron) -->
+  <dialog id="modalDialog" class="dialog">
+    <form method="dialog" class="card">
+      <h3 id="modalTitle">-</h3>
+      <div id="modalBody" class="form"></div>
+      <div class="row">
+        <button class="secondary" id="modalCancel" type="button">Cancelar</button>
+        <button class="primary" id="modalOk" type="button">Guardar</button>
+      </div>
+      <div class="muted small" id="modalHint" style="margin-top:8px;"></div>
+    </form>
+  </dialog>
+
+  <script src="./login-init.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

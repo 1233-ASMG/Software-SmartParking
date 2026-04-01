@@ -1,0 +1,73 @@
+{
+  "name": "mr-smartparking",
+  "version": "0.5.0",
+  "description": "MR SMARTPARKING - Software de parqueadero offline",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "dist": "electron-builder",
+    "postinstall": "electron-builder install-app-deps || echo postinstall ok"
+  },
+  "author": "MR",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^31.7.7",
+    "electron-builder": "^24.13.3"
+  },
+  "dependencies": {
+    "sql.js": "^1.10.3",
+    "uuid": "^9.0.1",
+    "node-thermal-printer": "^4.5.0",
+    "jsonwebtoken": "^9.0.2",
+    "xlsx": "^0.18.5"
+  },
+  "build": {
+    "productName": "MR SMARTPARKING",
+    "appId": "com.mr.smartparking",
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json",
+      "build/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "assets/icon.png"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "MR SMARTPARKING",
+      "artifactName": "MR_SMARTPARKING_Setup_${version}.exe",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico",
+      "runAfterFinish": true,
+      "license": "build/license.txt",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp"
+    }
+  }
+}
