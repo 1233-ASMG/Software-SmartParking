@@ -18,15 +18,22 @@ La aplicación está hecha con **Electron** y el proyecto está configurado para
 
 ## Cómo generar instaladores por plataforma
 
-Desde la carpeta del proyecto:
+Desde la carpeta del proyecto, primero instala dependencias y después genera el instalador:
+
+```powershell
+npm install
+npm run build
+```
+
+En Windows, `npm run build` crea `dist\MR_SMARTPARKING_Setup_0.5.0.exe`.
 
 ```bash
-# Solo Windows (desde cualquier SO, si tienes Wine en Linux/mac para firmar)
+# Instalador de la plataforma en la que estás (en Windows, el .exe)
 npm run dist
 
 # Por plataforma concreta (desde el SO correspondiente o con máquinas/CI):
 # Windows
-npm run dist -- --win
+npm run dist:win
 
 # macOS (suele requerir ejecutarse en Mac para DMG y firma)
 npm run dist -- --mac
