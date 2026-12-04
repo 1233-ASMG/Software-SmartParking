@@ -1,5 +1,16 @@
 const { v4: uuidv4 } = require('uuid');
-const XLSX = require('xlsx');
+/**
+ * Celda CSV segura: comillas escapadas y sin "inyección de fórmulas"
+ * (un concepto que empiece por = + - @ se abriría en Excel como fórmula).
+ */
+function csvCell(c) {
+  let v = String(c ?? '');
+  if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+  return `"${v.replace(/"/g, '""')}"`;
+}
+
+// exceljs reemplaza a xlsx 0.18.5 (sin mantenimiento en npm, CVE-2023-30533 y CVE-2024-22363).
+const ExcelJS = require('exceljs');
 const db = require('./db');
 const auth = require('./auth');
 const settingsSvc = require('./settings');
@@ -378,7 +389,7 @@ async function exportReportAsCsv(actorEmail, { type, from, to }) {
         r.payment_method ?? '',
         r.status ?? '',
         r.created_at ?? '',
-      ].map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')
+      ].map(csvCell).join(',')
     )];
     const fromShort = String(from).slice(0, 10);
     const toShort = String(to).slice(0, 10);
@@ -397,7 +408,7 @@ async function exportReportAsCsv(actorEmail, { type, from, to }) {
         r.created_at ?? '',
         r.created_by ?? '',
         r.approved_by ?? '',
-      ].map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')
+      ].map(csvCell).join(',')
     )];
     const fromShort = String(from).slice(0, 10);
     const toShort = String(to).slice(0, 10);
@@ -413,8 +424,14 @@ async function exportReportAsExcel(actorEmail, { type, from, to }) {
   if (role === ROLES.OPERADOR) return { ok: false, message: MSG.PERMISSION_DENIED };
   if (!from || !to) return { ok: false, message: MSG.RANGE_REQUIRED };
 
-  const wb = XLSX.utils.book_new();
+  const wb = new ExcelJS.Workbook();
   let filename;
+  // Cada valor se escribe como dato (nunca como fórmula).
+  const addSheet = (name, headers, rows) => {
+    const ws = wb.addWorksheet(name);
+    ws.addRow(headers);
+    rows.forEach((r) => ws.addRow(r));
+  };
 
   if (type === 'tx') {
     const res = await reportTransactions(actorEmail, { from, to });
@@ -433,8 +450,7 @@ async function exportReportAsExcel(actorEmail, { type, from, to }) {
       r.status ?? '',
       r.created_at ?? '',
     ]);
-    const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-    XLSX.utils.book_append_sheet(wb, ws, 'Cobros');
+    addSheet('Cobros', headers, rows);
     const fromShort = String(from).slice(0, 10);
     const toShort = String(to).slice(0, 10);
     filename = `transacciones_${fromShort}_${toShort}.xlsx`;
@@ -451,8 +467,7 @@ async function exportReportAsExcel(actorEmail, { type, from, to }) {
       r.created_by ?? '',
       r.approved_by ?? '',
     ]);
-    const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-    XLSX.utils.book_append_sheet(wb, ws, 'Movimientos');
+    addSheet('Movimientos', headers, rows);
     const fromShort = String(from).slice(0, 10);
     const toShort = String(to).slice(0, 10);
     filename = `movimientos_${fromShort}_${toShort}.xlsx`;
@@ -460,7 +475,7 @@ async function exportReportAsExcel(actorEmail, { type, from, to }) {
     return { ok: false, message: MSG.REPORT_TYPE_INVALID };
   }
 
-  const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const buffer = Buffer.from(await wb.xlsx.writeBuffer());
   return { ok: true, buffer, filename };
 }
 

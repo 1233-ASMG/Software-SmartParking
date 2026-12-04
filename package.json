@@ -12,15 +12,15 @@
   "author": "MR",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^31.7.7",
-    "electron-builder": "^24.13.3"
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0"
   },
   "dependencies": {
-    "sql.js": "^1.10.3",
-    "uuid": "^9.0.1",
-    "node-thermal-printer": "^4.5.0",
+    "exceljs": "^4.4.0",
     "jsonwebtoken": "^9.0.2",
-    "xlsx": "^0.18.5"
+    "node-thermal-printer": "^4.5.0",
+    "sql.js": "^1.10.3",
+    "uuid": "^11.1.1"
   },
   "build": {
     "productName": "MR SMARTPARKING",

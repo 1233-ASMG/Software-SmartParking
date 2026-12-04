@@ -1,6 +1,8 @@
 const http = require('http');
 const os = require('os');
 
+const MAX_BODY_BYTES = 1024 * 1024; // 1 MB
+
 function getLanIps() {
   const ifaces = os.networkInterfaces();
   const ips = [];
@@ -12,45 +14,73 @@ function getLanIps() {
   return ips;
 }
 
+function send(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
 /**
- * Starts a minimal JSON-RPC server:
- * POST /rpc { method: string, params: any[] }
+ * Servidor JSON-RPC mínimo: POST /rpc { method, params }
+ * `handlers[method](ctx, ...params)` recibe ctx = { token, ip }.
+ * La autorización (token -> usuario) la hace quien construye los handlers (main.js).
+ *
+ * Nota: es HTTP plano dentro de la red local. Ver README → Seguridad LAN.
  */
 function startLanServer({ port, handlers }) {
   const server = http.createServer(async (req, res) => {
     try {
-      if (req.method !== 'POST' || req.url !== '/rpc') {
-        res.writeHead(404, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok:false, message:'Not found' }));
-        return;
-      }
+      if (req.method !== 'POST' || req.url !== '/rpc') return send(res, 404, { ok: false, message: 'Not found' });
+
       let body = '';
-      req.on('data', chunk => body += chunk);
-      await new Promise(r => req.on('end', r));
+      let size = 0;
+      let tooBig = false;
+      req.on('data', (chunk) => {
+        size += chunk.length;
+        if (size > MAX_BODY_BYTES) {
+          tooBig = true;
+          req.destroy();
+          return;
+        }
+        body += chunk;
+      });
+      await new Promise((r) => {
+        req.on('end', r);
+        req.on('close', r);
+      });
+      if (tooBig) return;
+
       let payload;
-      try { payload = JSON.parse(body || '{}'); } catch { payload = {}; }
+      try {
+        payload = JSON.parse(body || '{}');
+      } catch {
+        payload = {};
+      }
 
       const method = payload.method;
       const params = Array.isArray(payload.params) ? payload.params : [];
-      if (!method || typeof method !== 'string') {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok:false, message:'Missing method' }));
-        return;
+      if (!method || typeof method !== 'string') return send(res, 400, { ok: false, message: 'Missing method' });
+      const fn = Object.prototype.hasOwnProperty.call(handlers, method) ? handlers[method] : null;
+      if (!fn) return send(res, 400, { ok: false, message: 'Unknown method' });
+
+      const auth = String(req.headers['authorization'] || '');
+      const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+      const ip = req.socket?.remoteAddress || 'unknown';
+
+      const result = await fn({ token, ip }, ...params);
+      if (result && result.__status) {
+        const { __status, ...rest } = result;
+        return send(res, __status, rest);
       }
-      const fn = handlers[method];
-      if (!fn) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok:false, message:'Unknown method: ' + method }));
-        return;
-      }
-      const result = await fn(...params);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(result));
+      return send(res, 200, result);
     } catch (e) {
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok:false, message: String(e && e.message ? e.message : e) }));
+      // No se filtran detalles internos (rutas, SQL) a otros PCs.
+      console.error('[LAN] error:', e);
+      return send(res, 500, { ok: false, message: 'Error interno del servidor' });
     }
   });
+
+  server.requestTimeout = 15000;
+  server.headersTimeout = 10000;
 
   return new Promise((resolve, reject) => {
     server.listen(port, '0.0.0.0', () => resolve({ server, port, ips: getLanIps() }));

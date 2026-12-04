@@ -9,14 +9,19 @@ async function getClientConfig() {
   }
 }
 
+// Token de sesión LAN. Vive solo aquí (preload), no en el renderer ni en localStorage.
+let lanToken = null;
+
 async function rpcInvoke(method, params) {
   try {
     const cfg = await getClientConfig();
     if ((cfg.mode || 'LOCAL') === 'CLIENT') {
       const url = (cfg.serverUrl || 'http://127.0.0.1:4545') + '/rpc';
+      const headers = { 'Content-Type': 'application/json' };
+      if (lanToken) headers['Authorization'] = 'Bearer ' + lanToken;
       const resp = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ method, params }),
       });
 
@@ -25,6 +30,10 @@ async function rpcInvoke(method, params) {
       const text = await resp.text();
       try {
         const json = JSON.parse(text || '{}');
+        if (method === 'auth:login') {
+          lanToken = json && json.ok && json.token ? String(json.token) : null;
+          if (json && json.token) delete json.token; // el renderer no necesita verlo
+        }
         if (!resp.ok && json && typeof json === 'object') {
           return { ok:false, message: json.message || ('HTTP ' + resp.status) };
         }
@@ -57,6 +66,7 @@ contextBridge.exposeInMainWorld('api', {
   resetFirstAdminPassword: () => ipcRenderer.invoke('auth:resetFirstAdminPassword'),
 
   login: (u,p) => rpcInvoke('auth:login', [u,p]),
+  logout: async () => { lanToken = null; try { await ipcRenderer.invoke('auth:logout'); } catch {} return { ok: true }; },
   changePassword: (u, oldP, newP) => rpcInvoke('auth:changePassword', [u, oldP, newP]),
 
   listUsers: (actorEmail) => rpcInvoke('users:list', [actorEmail]),

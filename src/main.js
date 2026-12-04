@@ -1,7 +1,6 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { v4: uuidv4 } = require('uuid');
 
 const db = require('./services/db');
 const auth = require('./services/auth');
@@ -12,6 +11,17 @@ const clientConfig = require('./services/clientConfig');
 const { startLanServer } = require('./services/lanServer');
 const backup = require('./services/backup');
 const license = require('./services/license');
+const session = require('./services/session');
+
+/** La licencia se valida en main (antes solo la interfaz mostraba un aviso). */
+function licenseActive() {
+  try {
+    const st = license.getStatus(app.getPath('userData'));
+    return !!(st && st.active);
+  } catch {
+    return false;
+  }
+}
 const tariffs = require('./services/tariffs');
 const { getHandlers } = require('./services/rpcHandlers');
 
@@ -52,31 +62,33 @@ async function startHostIfNeeded() {
 
   const handlers = getHandlers();
 
-  // Autenticación LAN: login devuelve token; el resto de métodos exigen token y se resuelve a email
-  const tokenStore = new Map();
+  // Autenticación LAN: login devuelve un token aleatorio con caducidad.
+  // TODOS los demás métodos exigen el token (cabecera Authorization) y el
+  // actor se toma de la sesión, nunca del email que mande el otro PC.
   const wrappedHandlers = {};
   for (const [method, fn] of Object.entries(handlers)) {
     if (method === 'auth:login') {
-      wrappedHandlers[method] = async (u, p) => {
+      wrappedHandlers[method] = async (ctx, u, p) => {
+        const key = `lan:${ctx.ip}`;
+        if (session.loginBlocked(key)) {
+          return { __status: 429, ok: false, message: 'Demasiados intentos. Espera 5 minutos.' };
+        }
+        if (!licenseActive()) return { ok: false, message: 'El servidor no tiene una licencia activa.' };
         const result = await fn(u, p);
+        session.registerLoginResult(key, !!(result && result.ok));
         if (result && result.ok && result.user) {
-          const token = uuidv4();
-          tokenStore.set(token, { email: result.user.email });
-          return { ...result, token };
+          return { ...result, token: session.createLanSession(result.user.email) };
         }
         return result;
       };
-    } else if (method === 'settings:get' || method === 'parking:active' || method === 'parking:findActiveByPlate' || method === 'parking:calcExit' || method === 'shift:getActive') {
-      // Métodos sin actor: se llaman igual
-      wrappedHandlers[method] = fn;
-    } else {
-      wrappedHandlers[method] = async (...args) => {
-        const [token, ...rest] = args;
-        const session = tokenStore.get(token);
-        if (!session || !session.email) return { ok: false, message: 'No autorizado. Inicia sesión de nuevo.' };
-        return fn(session.email, ...rest);
-      };
+      continue;
     }
+    wrappedHandlers[method] = async (ctx, ...args) => {
+      const s = session.resolveLanToken(ctx.token);
+      if (!s) return { __status: 401, ok: false, message: 'No autorizado. Inicia sesión de nuevo.' };
+      if (!licenseActive()) return { ok: false, message: 'El servidor no tiene una licencia activa.' };
+      return fn(...session.bindActor(method, args, s.email));
+    };
   }
 
   try {
@@ -128,7 +140,7 @@ ipcMain.handle('license:activate', async (_e, token) => license.activate(app.get
 // Wizard primera instalación (pre-login)
 ipcMain.handle('auth:getFirstRunWizardStatus', async () => auth.getFirstRunWizardStatus());
 ipcMain.handle('auth:createFirstAdmin', async (_e, email, password) => auth.createFirstAdmin(email, password));
-ipcMain.handle('auth:resetFirstAdminPassword', () => auth.resetFirstAdminPassword());
+ipcMain.handle('auth:resetFirstAdminPassword', () => auth.resetFirstAdminPassword(app.getPath('userData')));
 
 // Client config (LAN)
 ipcMain.handle('clientConfig:get', async () => ({ ok: true, config: clientConfig.loadConfig() }));
@@ -137,11 +149,35 @@ ipcMain.handle('clientConfig:set', async (_e, cfg) => {
   return { ok: true, config: saved, message: 'Configuración guardada. Reinicia la app para aplicar.' };
 });
 
-// RPC compartido (IPC + LAN): un solo mapa de handlers
+// RPC compartido (IPC + LAN): un solo mapa de handlers.
+// IPC local: la sesión vive en main. El actorEmail que mande la interfaz se
+// ignora y se usa el usuario que realmente inició sesión.
 const rpcHandlers = getHandlers();
 for (const [channel, fn] of Object.entries(rpcHandlers)) {
-  ipcMain.handle(channel, async (_e, ...args) => await fn(...args));
+  if (channel === 'auth:login') {
+    ipcMain.handle(channel, async (_e, u, p) => {
+      const key = 'local';
+      if (session.loginBlocked(key)) return { ok: false, message: 'Demasiados intentos. Espera 5 minutos.' };
+      if (!licenseActive()) return { ok: false, message: 'Activa la licencia para usar el software.' };
+      const result = await fn(u, p);
+      session.registerLoginResult(key, !!(result && result.ok));
+      session.setLocalSession(result && result.ok && result.user ? result.user.email : null);
+      return result;
+    });
+    continue;
+  }
+  ipcMain.handle(channel, async (_e, ...args) => {
+    const s = session.getLocalSession();
+    if (!s) return { ok: false, message: 'No autorizado. Inicia sesión de nuevo.' };
+    if (!licenseActive()) return { ok: false, message: 'Activa la licencia para usar el software.' };
+    return await fn(...session.bindActor(channel, args, s.email));
+  });
 }
+
+ipcMain.handle('auth:logout', async () => {
+  session.setLocalSession(null);
+  return { ok: true };
+});
 
 // Backup (solo local)
 ipcMain.handle('backup:list', async () => backup.listBackups());

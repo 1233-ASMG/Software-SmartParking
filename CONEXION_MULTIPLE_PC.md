@@ -12,7 +12,7 @@
 
 1. Instala el software con el instalador.
 2. Activa la licencia cuando lo pida.
-3. Inicia sesión con el usuario administrador por defecto: **admin@local** / **admin123** (cámbialo luego en Usuarios).
+3. Inicia sesión con el administrador que creaste en el asistente de primera instalación (ya no existe un usuario por defecto).
 4. Ve a **Configuración** → sección **LAN (multi-PC)**.
 5. Elige **HOST (servidor en esta PC)**.
 6. Pulsa **Guardar LAN** y **reinicia la aplicación**.
@@ -54,3 +54,25 @@
 - En cada PC (HOST o CLIENT) se elige **qué sede está usando** esa instalación; los datos se siguen guardando en la misma base del HOST, filtrados por sede.
 
 Si tienes dudas sobre la IP del servidor: en el PC que está en modo HOST, en Configuración → LAN verás la información del servidor; esa IP es la que debes poner en **Server URL** en los PC cliente.
+
+
+## Seguridad de la red local
+
+- El login devuelve un **token aleatorio que caduca a las 12 h**. Cada PC cliente lo envía en la
+  cabecera `Authorization`; el servidor decide quién es el usuario con ese token. El correo que
+  mande la interfaz **se ignora** (antes se podía escribir el correo del admin y actuar como él).
+- Tras **5 intentos fallidos** de login desde una IP, se bloquea 5 minutos.
+- Sin licencia activa el servidor no acepta inicios de sesión.
+- La conexión es **HTTP sin cifrar**: úsala solo en una red local de confianza (cable o Wi-Fi con
+  contraseña, sin acceso de clientes/invitados) y bloquea el puerto 4545 hacia Internet en el router
+  y en el firewall de Windows (permitir solo la subred local).
+
+## ¿Olvidaste la contraseña del administrador?
+
+1. En el PC servidor, abre la carpeta de datos de la app (aparece en el mensaje al pulsar
+   "¿Olvidaste tu contraseña?").
+2. Crea ahí un archivo vacío llamado `RESTABLECER_ADMIN.txt`.
+3. Vuelve a pulsar el botón: se genera una **clave temporal aleatoria** y el archivo se borra.
+4. Entra y cambia la clave.
+
+Así solo puede restablecer la clave quien tiene acceso físico/al sistema operativo de ese PC.

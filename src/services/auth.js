@@ -14,9 +14,23 @@ function hashPassword(password, salt) {
 }
 
 function verifyPassword(password, salt, stored) {
-  const hp = hashPassword(password, salt);
-  return crypto.timingSafeEqual(Buffer.from(hp), Buffer.from(stored));
+  const hp = Buffer.from(hashPassword(password, salt));
+  const st = Buffer.from(String(stored || ''));
+  // timingSafeEqual lanza error si las longitudes difieren (p. ej. hash corrupto).
+  if (hp.length !== st.length) return false;
+  return crypto.timingSafeEqual(hp, st);
 }
+
+/** Contraseña temporal aleatoria (antes era siempre 123456 / admin123). */
+function randomTempPassword() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  const bytes = crypto.randomBytes(10);
+  let out = '';
+  for (const b of bytes) out += alphabet[b % alphabet.length];
+  return out;
+}
+
+const MIN_PASSWORD = 8;
 
 /**
  * Obtiene el rol del usuario (para permisos en parking, cash, etc.).
@@ -42,19 +56,32 @@ function requireAdmin(actorEmail) {
 }
 
 /**
- * Crea usuario admin por defecto (admin@local) si no existe ningún usuario.
+ * Antes creaba admin@local / admin123 en CADA arranque si ese correo no existía
+ * (o sea, también después de que el wizard lo renombrara), y cualquiera en la
+ * red podía entrar como admin. Ahora no crea nada: si no hay usuarios, el
+ * wizard de primera instalación obliga a crear el administrador con su clave.
+ *
+ * Instalaciones viejas: si todavía existe admin@local con la clave admin123,
+ * se le pone una clave aleatoria (nadie la conoce) y se reactiva el wizard
+ * para que el dueño defina la suya.
  * @returns {Promise<void>}
  */
 async function ensureAdmin() {
-  const existing = db.get('SELECT email FROM users WHERE email=?', ['admin@local']);
-  if (existing) return;
-
+  const legacy = db.get('SELECT email, password_hash, salt FROM users WHERE email=?', ['admin@local']);
+  if (!legacy) return;
+  if (!verifyPassword('admin123', legacy.salt, legacy.password_hash)) return;
   const salt = crypto.randomBytes(16).toString('hex');
-  const password_hash = hashPassword('admin123', salt);
-  db.run(
-    'INSERT INTO users(id,email,password_hash,salt,role,is_active,created_at) VALUES(?,?,?,?,?,?,?)',
-    [uuidv4(), 'admin@local', password_hash, salt, 'ADMIN', 1, nowIso()]
-  );
+  const password_hash = hashPassword(crypto.randomBytes(32).toString('hex'), salt);
+  db.run('UPDATE users SET password_hash=?, salt=? WHERE email=?', [password_hash, salt, 'admin@local']);
+  const others = db.get('SELECT COUNT(1) AS c FROM users WHERE email<>?', ['admin@local']);
+  if (Number(others?.c || 0) > 0) {
+    // Ya hay usuarios reales: el admin por defecto sobra, se desactiva.
+    db.run('UPDATE users SET is_active=0 WHERE email=?', ['admin@local']);
+  } else {
+    // Es el único usuario: se vuelve a mostrar el wizard para crear el admin real.
+    db.run('DELETE FROM meta WHERE key=?', [META_FIRST_RUN_WIZARD]);
+  }
+  console.warn('[auth] admin@local tenía la clave por defecto: se bloqueó. Usa el asistente de primera instalación.');
 }
 
 /**
@@ -81,6 +108,9 @@ async function login(email, password) {
  */
 async function changePassword(email, oldPass, newPass) {
   email = (email || '').trim().toLowerCase();
+  if (String(newPass || '').length < MIN_PASSWORD) {
+    return { ok: false, message: `La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.` };
+  }
   const u = db.get('SELECT email, password_hash, salt FROM users WHERE email=?', [email]);
   if (!u) return { ok:false, message: MSG.USER_NOT_FOUND };
   if (!verifyPassword(oldPass || '', u.salt, u.password_hash)) return { ok:false, message: MSG.PASSWORD_CURRENT_WRONG };
@@ -121,7 +151,10 @@ async function createUser(actorEmail, payload) {
   const exists = db.get('SELECT email FROM users WHERE email=?', [email]);
   if (exists) return { ok:false, message: MSG.USER_ALREADY_EXISTS };
 
-  const tempPass = (payload.tempPassword || '').trim() || '123456';
+  const tempPass = (payload.tempPassword || '').trim() || randomTempPassword();
+  if (tempPass.length < MIN_PASSWORD) {
+    return { ok: false, message: `La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.` };
+  }
   const salt = crypto.randomBytes(16).toString('hex');
   const password_hash = hashPassword(tempPass, salt);
 
@@ -133,7 +166,7 @@ async function createUser(actorEmail, payload) {
 }
 
 /**
- * Restablece la contraseña de un usuario a 123456 (solo ADMIN).
+ * Restablece la contraseña de un usuario a una temporal aleatoria (solo ADMIN).
  * @param {string} actorEmail - Email del administrador
  * @param {string} userEmail - Email del usuario a restablecer
  * @returns {Promise<{ ok: boolean, message?: string, tempPassword?: string }>}
@@ -146,7 +179,7 @@ async function resetPassword(actorEmail, userEmail) {
   const u = db.get('SELECT email FROM users WHERE email=?', [email]);
   if (!u) return { ok:false, message: MSG.USER_NOT_FOUND };
 
-  const newPass = '123456';
+  const newPass = randomTempPassword();
   const salt = crypto.randomBytes(16).toString('hex');
   const password_hash = hashPassword(newPass, salt);
   db.run('UPDATE users SET password_hash=?, salt=? WHERE email=?', [password_hash, salt, email]);
@@ -157,7 +190,7 @@ const META_FIRST_RUN_WIZARD = 'first_run_wizard_done';
 
 /**
  * Indica si debe mostrarse el wizard de primera instalación (crear usuario administrador).
- * Si ya existe solo admin@local (usuario por defecto), no se muestra wizard y se va directo al login.
+ * Se muestra si no hay usuarios o si el único es el antiguo admin@local.
  * @returns {Promise<{ showWizard: boolean }>}
  */
 async function getFirstRunWizardStatus() {
@@ -183,7 +216,7 @@ async function createFirstAdmin(email, password) {
   email = (email || '').trim().toLowerCase();
   if (!email || !email.includes('@')) return { ok: false, message: MSG.EMAIL_INVALID };
   const pwd = String(password || '').trim();
-  if (pwd.length < 4) return { ok: false, message: 'La contraseña debe tener al menos 4 caracteres.' };
+  if (pwd.length < MIN_PASSWORD) return { ok: false, message: `La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.` };
 
   const count = db.get('SELECT COUNT(1) AS c FROM users');
   const n = Number(count?.c || 0);
@@ -212,20 +245,38 @@ async function createFirstAdmin(email, password) {
   return { ok: true };
 }
 
-const RESET_TEMP_PASSWORD = 'admin123';
+const RESET_FILE_NAME = 'RESTABLECER_ADMIN.txt';
 
 /**
- * Restablece la contraseña del primer usuario administrador a una temporal (admin123).
- * Útil cuando el usuario olvidó la clave. Solo afecta a un usuario ADMIN.
- * @returns {{ ok: boolean, message?: string, email?: string }}
+ * Recuperación de la clave del administrador.
+ * Antes: un botón en el login ponía admin123 al primer admin SIN pedir nada.
+ * Ahora: solo funciona si existe el archivo RESTABLECER_ADMIN.txt en la carpeta
+ * de datos de la app. Crear ese archivo exige acceso al sistema operativo de
+ * ESTE PC (no se puede hacer desde la red ni desde la pantalla de login).
+ * La clave nueva es aleatoria y el archivo se borra tras usarlo.
+ * @param {string} userDataPath - Carpeta userData de Electron
+ * @returns {{ ok: boolean, message?: string, email?: string, tempPassword?: string }}
  */
-function resetFirstAdminPassword() {
-  const admin = db.get('SELECT email FROM users WHERE role=? AND is_active=1 LIMIT 1', [ROLES.ADMIN]);
+function resetFirstAdminPassword(userDataPath) {
+  const fs = require('fs');
+  const path = require('path');
+  const marker = path.join(String(userDataPath || ''), RESET_FILE_NAME);
+  if (!userDataPath || !fs.existsSync(marker)) {
+    return {
+      ok: false,
+      message:
+        `Por seguridad, para restablecer la clave crea un archivo vacío llamado ${RESET_FILE_NAME} ` +
+        `en esta carpeta del PC y vuelve a pulsar el botón: ${userDataPath}`,
+    };
+  }
+  const admin = db.get('SELECT email FROM users WHERE role=? AND is_active=1 ORDER BY created_at ASC LIMIT 1', [ROLES.ADMIN]);
   if (!admin) return { ok: false, message: 'No hay usuario administrador en el sistema.' };
+  const tempPassword = randomTempPassword();
   const salt = crypto.randomBytes(16).toString('hex');
-  const password_hash = hashPassword(RESET_TEMP_PASSWORD, salt);
+  const password_hash = hashPassword(tempPassword, salt);
   db.run('UPDATE users SET password_hash=?, salt=? WHERE email=?', [password_hash, salt, admin.email]);
-  return { ok: true, email: admin.email, tempPassword: RESET_TEMP_PASSWORD };
+  try { fs.unlinkSync(marker); } catch {}
+  return { ok: true, email: admin.email, tempPassword };
 }
 
 module.exports = {

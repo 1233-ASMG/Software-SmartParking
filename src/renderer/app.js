@@ -62,13 +62,13 @@ async function doLogin() {
   const u = String(loginUsername.value || '').trim();
   const p = String(loginPassword.value || '');
   if (!u) {
-    setHint('Ingresa tu correo (ej: admin@local).');
+    setHint('Ingresa tu correo.');
     toast('Ingresa tu correo.');
     if (loginSubmitBtn) { loginSubmitBtn.disabled = false; loginSubmitBtn.textContent = 'Entrar'; }
     return;
   }
   if (!p) {
-    setHint('Ingresa tu contraseña (por defecto: admin123).');
+    setHint('Ingresa tu contraseña.');
     toast('Ingresa tu contraseña.');
     if (loginSubmitBtn) { loginSubmitBtn.disabled = false; loginSubmitBtn.textContent = 'Entrar'; }
     return;
@@ -93,7 +93,7 @@ async function doLogin() {
   }
   if (!res || !res.ok) {
     const msg = (res && res.message) ? res.message : 'Correo o contraseña incorrectos.';
-    setHint(msg + ' — Usuario: admin@local, Clave: admin123');
+    setHint(msg);
     toast(msg);
     return;
   }
@@ -104,11 +104,8 @@ async function doLogin() {
   }
   state.user = res.user;
   state.role = res.user.role;
+  // El actor real lo decide el proceso principal / servidor según la sesión.
   state.actor = state.user.email;
-  try {
-    const cfg = await window.api.getClientConfig();
-    if (cfg && cfg.config && cfg.config.mode === 'CLIENT' && res.token) state.actor = res.token;
-  } catch {}
   const userLabel = document.getElementById('userLabel');
   const roleLabel = document.getElementById('roleLabel');
   if (userLabel) userLabel.textContent = state.user.email;
@@ -189,8 +186,8 @@ function attachLoginHandlers() {
       const uEl = document.getElementById('loginUsername');
       const pEl = document.getElementById('loginPassword');
       if (uEl) uEl.value = res.email || '';
-      if (pEl) pEl.value = res.tempPassword || 'admin123';
-      if (hint) hint.textContent = 'Contraseña restablecida. Usa: ' + (res.tempPassword || 'admin123');
+      if (pEl) pEl.value = '';
+      if (hint) hint.textContent = 'Contraseña temporal (cámbiala al entrar): ' + (res.tempPassword || '');
       toast('Contraseña de ' + (res.email || '') + ' restablecida.');
     });
   }
@@ -1413,9 +1410,13 @@ async function refreshBackups(){
 }
 
 async function init(){
+  // La licencia la exige el proceso principal: sin licencia no hay login.
   const licensed = await ensureLicenseOrPrompt();
   if (!licensed) {
-    toast('Activa la licencia cuando puedas. Puedes intentar entrar igual.');
+    // El usuario pulsó "Salir" en el modal de licencia.
+    toast('Este software requiere una licencia activa.');
+    window.close();
+    return;
   }
 
   // Wizard primera instalación: crear usuario administrador (si aplica)
@@ -1442,8 +1443,8 @@ async function init(){
       $('wizardHint').textContent = 'Las contraseñas no coinciden.';
       return;
     }
-    if (pwd.length < 4) {
-      $('wizardHint').textContent = 'La contraseña debe tener al menos 4 caracteres.';
+    if (pwd.length < 8) {
+      $('wizardHint').textContent = 'La contraseña debe tener al menos 8 caracteres.';
       return;
     }
     const res = await window.api.createFirstAdmin(email, pwd);

@@ -1,3 +1,5 @@
+> **Nota (actualizado):** los puntos de seguridad de este análisis (LAN sin autenticación, `admin@local`/`admin123`, licencia que no bloqueaba) ya están corregidos. Ver `CONEXION_MULTIPLE_PC.md` → Seguridad.
+
 # Análisis del software MR SMARTPARKING
 
 ## 1. Bugs y errores detectados
