@@ -69,5 +69,8 @@
       "installerSidebar": "build/installerSidebar.bmp",
       "installerHeader": "build/installerHeader.bmp"
     }
+  },
+  "overrides": {
+    "uuid": "^11.1.1"
   }
 }
