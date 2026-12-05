@@ -412,8 +412,8 @@ async function loadSettings(){
   $('setCurrency').value = state.settings.currency || 'COP';
   $('setCarHour').value = String((Number(state.settings.tariff_car_cents_per_hour||0)/100).toFixed(0));
   $('setMotoHour').value = String((Number(state.settings.tariff_moto_cents_per_hour||0)/100).toFixed(0));
-  $('setBillingMode').value = state.settings.billing_mode || 'HOUR_UP';
-  $('setMinBill').value = String(state.settings.min_bill_minutes || '60');
+  $('setBillingMode').value = state.settings.billing_mode || 'MINUTE';
+  $('setMinBill').value = String(state.settings.min_bill_minutes ?? '0');
   if ($('setMinutesGrace')) $('setMinutesGrace').value = String(state.settings.minutes_grace || '0');
   $('setTicketHeader').value = state.settings.ticket_header || '';
   $('setTicketFooter').value = state.settings.ticket_footer || '';

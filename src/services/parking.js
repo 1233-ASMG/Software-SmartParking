@@ -4,6 +4,7 @@ const auth = require('./auth');
 const settingsSvc = require('./settings');
 const subscribersSvc = require('./subscribers');
 const tariffsSvc = require('./tariffs');
+const billing = require('./billing');
 const reservationsSvc = require('./reservations');
 const { nowIso, normalizePlate } = require('./utils');
 const { ROLES, VEHICLE_STATUS, VEHICLE_TYPE, SHIFT_STATUS, TX_STATUS } = require('./constants');
@@ -15,29 +16,6 @@ function minutesBetween(startIso, endIso){
   return Math.max(0, Math.ceil((b-a)/60000));
 }
 
-function calcBilledMinutes(realMinutes, billingMode, minBillMinutes){
-  const m = Math.max(0, Number(realMinutes||0));
-  const minM = Math.max(0, Number(minBillMinutes||0));
-
-  let billed = m;
-
-  if (billingMode === 'HOUR_UP') {
-    billed = Math.max(60, Math.ceil(m/60)*60);
-  } else if (billingMode === 'FRAC_15') {
-    billed = Math.ceil(m/15)*15;
-  } else if (billingMode === 'FRAC_30') {
-    billed = Math.ceil(m/30)*30;
-  } else if (billingMode === 'MINUTE') {
-    billed = m;
-  } else {
-    billed = Math.max(60, Math.ceil(m/60)*60);
-  }
-
-  if (billed < minM) billed = minM;
-  if (billed === 0 && minM > 0) billed = minM;
-  if (billed === 0) billed = 1; // mínimo 1 minuto para no cobrar 0
-  return billed;
-}
 
 /**
  * Registra la entrada de un vehículo. Payload: plate, vehicleType (CARRO|MOTO), notes (opcional).
@@ -118,9 +96,11 @@ async function calculateExit(vehicleId) {
   const siteId = v.site_id || await settingsSvc.getCurrentSiteId();
   const exitTime = nowIso();
   const minutes = minutesBetween(v.entry_time, exitTime);
-  const grace = Math.max(0, parseInt(String(s.minutes_grace || '0'), 10) || 0);
-  const minutesAfterGrace = Math.max(0, minutes - grace);
-  const billed_minutes = calcBilledMinutes(minutesAfterGrace, s.billing_mode, s.min_bill_minutes);
+  const billed_minutes = billing.billedMinutes(minutes, {
+    graceMinutes: s.minutes_grace,
+    billingMode: s.billing_mode,
+    minBillMinutes: s.min_bill_minutes,
+  });
 
   // Abonado
   const sub = subscribersSvc.getActiveSubscriberByPlate(siteId, v.plate);
@@ -137,7 +117,7 @@ async function calculateExit(vehicleId) {
     // Tarifas avanzadas por horarios/rangos/tope
     tariffsSvc.createDefaultIfNone(siteId);
     const festiveCsv = s.festive_dates || '';
-    const res = tariffsSvc.calcForSite(siteId, v.vehicle_type, billed_minutes, exitTime, festiveCsv);
+    const res = tariffsSvc.calcForSite(siteId, v.vehicle_type, billed_minutes, exitTime, festiveCsv, v.entry_time);
     amount_cents = Number(res.amount_cents||0);
   }
 

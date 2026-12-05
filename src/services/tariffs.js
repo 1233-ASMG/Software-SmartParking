@@ -1,6 +1,7 @@
 const { v4: uuidv4 } = require('uuid');
 const db = require('./db');
 const { nowIso } = require('./utils');
+const billing = require('./billing');
 
 // rules_json structure:
 // { windows: [{from:"06:00",to:"18:00", rate_cents_per_hour:800000, type:"DAY"}, ...],
@@ -152,53 +153,20 @@ function isFestive(dateIso, festiveCsv) {
   return set.has(key);
 }
 
-function pickRate(profile, exitIso, festive) {
-  const rules = profile?.rules || {};
-  const windows = Array.isArray(rules.windows) ? rules.windows : [];
-  if (windows.length === 0) return null;
-  const d = new Date(exitIso);
-  const mins = d.getHours()*60 + d.getMinutes();
-  // prefer festive window if exists
-  if (festive) {
-    const w = windows.find(w=>String(w.type||'').toUpperCase()==='FESTIVO');
-    if (w && w.rate_cents_per_hour) return Number(w.rate_cents_per_hour);
-  }
-  for (const w of windows) {
-    const from = parseTimeToMinutes(w.from);
-    const to = parseTimeToMinutes(w.to);
-    if (from <= mins && mins <= to) {
-      return Number(w.rate_cents_per_hour||0);
-    }
-  }
-  return Number(windows[0].rate_cents_per_hour||0);
-}
-
-function calcAmountCents({ vehicleType, billedMinutes, exitIso, festiveDatesCsv }) {
-  const profile = getActiveProfile('site-1', vehicleType); // will be overridden by caller typically
+function calcAmountCents() {
   return { ok:false, message:'Use calcForSite' };
 }
 
-function calcForSite(siteId, vehicleType, billedMinutes, exitIso, festiveDatesCsv) {
+/**
+ * Monto a cobrar con el perfil activo de la sede.
+ * entryIso permite prorratear por franja horaria y aplicar el tope por cada 24 h.
+ */
+function calcForSite(siteId, vehicleType, billedMinutes, exitIso, festiveDatesCsv, entryIso) {
   const profile = getActiveProfile(siteId, vehicleType);
   if (!profile) return { amount_cents: 0, profile: null };
-  const rules = profile.rules || {};
-  const mode = String(rules.mode||'HOURLY').toUpperCase();
-  let amount = 0;
-
-  if (mode === 'BRACKETS' && Array.isArray(rules.brackets) && rules.brackets.length) {
-    const mins = Math.max(0, Number(billedMinutes||0));
-    const b = rules.brackets.find(b => mins >= Number(b.min||0) && mins <= Number(b.max||0));
-    amount = b ? Number(b.price_cents||0) : 0;
-  } else {
-    const festive = isFestive(exitIso, festiveDatesCsv);
-    const perHour = pickRate(profile, exitIso, festive) || 0;
-    amount = Math.max(0, Math.ceil((Number(billedMinutes||0) * perHour) / 60));
-  }
-
-  // daily cap
-  const cap = profile.daily_cap_cents ? Number(profile.daily_cap_cents) : null;
-  if (cap && amount > cap) amount = cap;
-
+  const mins = Math.max(0, Number(billedMinutes || 0));
+  const entrada = entryIso || new Date(new Date(exitIso || Date.now()).getTime() - mins * 60000).toISOString();
+  const amount = billing.amountCents(profile, { entryIso: entrada, billedMinutes: mins, festiveCsv: festiveDatesCsv });
   return { amount_cents: amount, profile };
 }
 

@@ -7,8 +7,9 @@ const DEFAULTS = {
   currency: 'COP',
   tariff_car_cents_per_hour: '800000',   // $8.000 / hora
   tariff_moto_cents_per_hour: '400000',  // $4.000 / hora
-  billing_mode: 'HOUR_UP',               // MINUTE | HOUR_UP | FRAC_15 | FRAC_30
-  min_bill_minutes: '60',                // 0|15|30|60
+  // Por minuto y sin mínimo: donde rige el cobro por minuto no se puede exigir permanencia mínima.
+  billing_mode: 'MINUTE',                // MINUTE | HOUR_UP | FRAC_15 | FRAC_30
+  min_bill_minutes: '0',                 // 0|15|30|60
   ticket_header: 'MR SMARTPARKING',
   ticket_footer: 'Gracias por su visita',
   ticket_company_name: '',

@@ -479,13 +479,13 @@
 
               <label for="setBillingMode">Modo de cobro</label>
               <select id="setBillingMode" aria-label="Modo de cobro">
-                <option value="HOUR_UP">Hora redondeada (hacia arriba)</option>
+                <option value="MINUTE">Por minuto (exacto, recomendado)</option>
                 <option value="FRAC_15">Fracción 15 min (hacia arriba)</option>
                 <option value="FRAC_30">Fracción 30 min (hacia arriba)</option>
-                <option value="MINUTE">Por minuto (exacto)</option>
+                <option value="HOUR_UP">Hora redondeada (hacia arriba)</option>
               </select>
 
-              <label for="setMinBill">Mínimo a cobrar (min)</label>
+              <label for="setMinBill">Mínimo a cobrar (min; con cobro por minuto debe ser 0)</label>
               <select id="setMinBill" aria-label="Mínimo a cobrar en minutos">
                 <option value="0">0</option>
                 <option value="15">15</option>
