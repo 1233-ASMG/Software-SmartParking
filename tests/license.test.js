@@ -129,3 +129,20 @@ test('clockWentBack tolera un día', () => {
   assert.equal(license.clockWentBack(ahora + 3600 * 1000, ahora), false);
   assert.equal(license.clockWentBack(ahora + 2 * 24 * 3600 * 1000, ahora), true);
 });
+
+test('acepta licencias de la llave original y de la nueva, y rechaza una ajena', () => {
+  const vieja = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const nueva = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const ajena = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pub = (k) => k.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  license._setForTests({ publicKey: [pub(vieja), pub(nueva)] });
+  try {
+    const mid = license.getMachineId();
+    const firmarCon = (k) => jwt.sign({ sid: 3, major_max: 1, machine_id: mid }, k.privateKey, { algorithm: 'RS256', issuer: 'mrsmartservice' });
+    assert.equal(license.activate(carpeta(), firmarCon(vieja)).ok, true);
+    assert.equal(license.activate(carpeta(), firmarCon(nueva)).ok, true);
+    assert.equal(license.activate(carpeta(), firmarCon(ajena)).ok, false);
+  } finally {
+    license._setForTests({ publicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString() });
+  }
+});

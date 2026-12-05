@@ -17,7 +17,14 @@ const APP_MAJOR = 1;
 // IMPORTANTE: este public key debe corresponder al PRIVATE_KEY que usas en tu API.
 // Puedes reemplazarlo por una variable de entorno si lo prefieres.
 const LICENSE_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3ACtZakO9r/InruVdwAb\nOkxin8HKL+g6rU+YWgF9RgScstrG3mn9TkomfqDAnTyG3PtM1G8NLniVpJ2b3Mmk\nsCxBH+xp1rHxwC5S7Uis6LBitx/CcKA2pP20WXoSfnmbp/l+JxGpZUHaDJtYgLwp\nNM9K2zSoZiwcPSmWQd1vLDlrawe1pTsSM5fggXW/ZATGtxJMRpzLXv1t6xFjkVh6\nI6IxhHwquD4Nt7V4rilD9gK3xfYRinY4Wd7eXtBAlYtqXrpRrnefjlG/Bic/gBiP\nW3HUz815KG8QySL1xQmCKcaTl6VuOyQZc5nLv0DWQiAWZqsQ7KZPBj8tpuNkP5Qe\nJwIDAQAB\n-----END PUBLIC KEY-----`;
-let publicKeyInUse = LICENSE_PUBLIC_KEY;
+// Llaves aceptadas. La primera es la original (su privada se perdió): se deja
+// para que las licencias ya emitidas sigan valiendo. Las nuevas se firman con
+// la llave de LICENSE_PUBLIC_KEYS_EXTRA (pareja de SMARTPARKING_LICENCIA_PRIVADA
+// en Vercel). Para agregar una llave, pega su PEM público en esa lista.
+const LICENSE_PUBLIC_KEYS_EXTRA = [
+  // 'PEGAR_AQUI_LA_NUEVA_LLAVE_PUBLICA',
+];
+let publicKeysInUse = [LICENSE_PUBLIC_KEY, ...LICENSE_PUBLIC_KEYS_EXTRA];
 
 // Margen para relojes que se corrigen solos (NTP, cambio de hora): 1 día.
 const CLOCK_TOLERANCE_MS = 24 * 60 * 60 * 1000;
@@ -138,11 +145,21 @@ function writeLocalLicense(userDataPath, data) {
  */
 function verifyToken(token, lastSeenMs = 0) {
   const ahora = Math.max(Date.now(), Number(lastSeenMs) || 0);
-  return jwt.verify(token, publicKeyInUse, {
-    algorithms: ['RS256'],
-    issuer: 'mrsmartservice',
-    clockTimestamp: Math.floor(ahora / 1000),
-  });
+  let ultimoError;
+  for (const llave of publicKeysInUse) {
+    try {
+      return jwt.verify(token, llave, {
+        algorithms: ['RS256'],
+        issuer: 'mrsmartservice',
+        clockTimestamp: Math.floor(ahora / 1000),
+      });
+    } catch (e) {
+      ultimoError = e;
+      // Firma de otra llave: probar la siguiente. Vencida o mal formada: no sirve con ninguna.
+      if (!(e && e.name === 'JsonWebTokenError' && /signature/.test(String(e.message)))) throw e;
+    }
+  }
+  throw ultimoError || new Error('invalid signature');
 }
 
 /** true si el reloj del PC está más de un día antes de la última fecha vista. */
@@ -259,7 +276,7 @@ function activate(userDataPath, token) {
 /** Solo para pruebas (`node --test`): otra llave pública y otra fuente de ID. */
 function _setForTests({ publicKey, source } = {}) {
   if (!process.env.NODE_TEST_CONTEXT) throw new Error('Solo en pruebas');
-  if (publicKey) publicKeyInUse = publicKey;
+  if (publicKey) publicKeysInUse = Array.isArray(publicKey) ? publicKey : [publicKey];
   if (source !== undefined) machineSource = typeof source === 'function' ? source : () => source;
 }
 
