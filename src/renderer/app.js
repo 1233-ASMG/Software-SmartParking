@@ -279,16 +279,29 @@ async function ensureLicenseOrPrompt(){
       cancelText: 'Salir',
       bodyHtml: `
         <div class="muted" style="margin-bottom:10px;line-height:1.3">
-          Este software requiere licencia.
-          En tu panel admin genera una licencia para <b>Software ID 3 (Parqueadero)</b> y pégala aquí.
+          Este programa necesita una licencia para este computador.
+          <b>1.</b> Copia el Machine ID y envíalo a tu proveedor.
+          <b>2.</b> Pega abajo el código de activación que te devuelva.
         </div>
-        <label>Machine ID (este PC)</label>
-        <input id="licMachine" value="${escapeHtml(machineId)}" readonly />
-        <div class="muted small" style="margin:6px 0 12px">Envíale este Machine ID al admin si vas a llevar control de PCs.</div>
-        <label>Licencia</label>
-        <textarea id="licToken" rows="6" style="width:100%;resize:vertical" placeholder="Pega aquí la licencia (JWT)"></textarea>
+        <label for="licMachine">Machine ID (este PC)</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input id="licMachine" value="${escapeHtml(machineId)}" readonly style="flex:1;font-family:monospace;font-weight:600" />
+          <button type="button" id="licCopyMachine" class="secondary">Copiar</button>
+        </div>
+        <div class="muted small" style="margin:6px 0 12px">La licencia queda atada a este PC: la de otro computador no sirve aquí.</div>
+        <label for="licToken">Código de activación</label>
+        <textarea id="licToken" rows="6" style="width:100%;resize:vertical;font-family:monospace" spellcheck="false" placeholder="Pega aquí el código de activación"></textarea>
       `,
-      onOpen: ()=>{ try { $('licToken')?.focus(); } catch {} },
+      onOpen: ()=>{
+        try {
+          const btn = $('licCopyMachine');
+          if (btn) btn.onclick = async ()=>{
+            try { await navigator.clipboard.writeText(machineId); btn.textContent = 'Copiado'; }
+            catch { $('licMachine')?.select(); }
+          };
+          $('licToken')?.focus();
+        } catch {}
+      },
       onOk: async ()=>{
         const token = $('licToken')?.value?.trim() || '';
         if (!token) return { ok:false, message:'Pega la licencia.' };
@@ -1418,6 +1431,19 @@ async function init(){
     window.close();
     return;
   }
+
+  // Datos de la licencia a la vista en el ingreso (útil para soporte y para pedir otra licencia).
+  try {
+    const st = await window.api.getLicenseStatus();
+    const midRes = await window.api.getMachineId();
+    const info = $('loginLicenseInfo');
+    if (info && st && st.active) {
+      const p = st.payload || {};
+      const empresa = p.company || p.razon_social || '';
+      const tipo = p.exp ? `vence el ${new Date(p.exp * 1000).toLocaleDateString('es-CO')}` : 'perpetua';
+      info.textContent = `Licencia ${tipo}${empresa ? ` · ${empresa}` : ''} · Machine ID ${midRes?.machine_id || ''}`;
+    }
+  } catch {}
 
   // Wizard primera instalación: crear usuario administrador (si aplica)
   let showWizardFirst = false;

@@ -31,7 +31,7 @@ jobs:
           retention-days: 30
       # Solo si el commit lo pide con [publicar]: crea (o actualiza) el Release de esta versión.
       - name: Publicar en Releases
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publicar]')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publicar]')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,7 +50,7 @@ jobs:
       # Necesita el secreto INSTALADORES_TOKEN (token con permiso Contents: write sobre Instaladores).
       # Sin el secreto este paso no hace nada.
       - name: Publicar en el repo Instaladores
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publicar]')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publicar]')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.INSTALADORES_TOKEN }}

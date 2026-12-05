@@ -20,3 +20,10 @@ test('Licencia vacía o inválida se rechaza', () => {
   assert.equal(license.activate(dir, '').ok, false);
   assert.equal(license.activate(dir, 'a.b.c').ok, false);
 });
+
+test('Licencia solo con espacios o saltos de línea cuenta como vacía', () => {
+  const dir = require('node:os').tmpdir();
+  const r = license.activate(dir, '  \r\n\t ');
+  assert.equal(r.ok, false);
+  assert.equal(r.message, require('../src/services/messages').LICENSE_EMPTY);
+});

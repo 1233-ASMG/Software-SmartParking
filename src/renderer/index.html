@@ -25,7 +25,7 @@
         <label for="wizardEmail">Correo del administrador</label>
         <input id="wizardEmail" type="text" autocomplete="off" placeholder="admin@ejemplo.com" required />
         <label for="wizardPassword">Contraseña</label>
-        <input id="wizardPassword" type="password" autocomplete="off" placeholder="Mínimo 4 caracteres" required minlength="4" />
+        <input id="wizardPassword" type="password" autocomplete="off" placeholder="Mínimo 8 caracteres" required minlength="8" />
         <label for="wizardPasswordConfirm">Confirmar contraseña</label>
         <input id="wizardPasswordConfirm" type="password" autocomplete="off" placeholder="Repite la contraseña" required />
         <p id="wizardHint" class="muted small" style="margin:0 0 12px;"></p>
@@ -34,7 +34,7 @@
     </div>
   </div>
 
-  <div id="loginView" class="center">
+  <div id="loginView" class="center hidden">
     <div class="card login">
       <div class="brand">
         <img src="../../assets/logo_round.png" class="logoimg" alt="logo" />
@@ -55,6 +55,7 @@
       <p class="muted small" style="margin-top:8px;">
         <button type="button" id="btnForgotPassword" class="link">¿Olvidaste tu contraseña?</button>
       </p>
+      <p id="loginLicenseInfo" class="muted small" style="margin-top:12px;"></p>
       <p id="loginClientHint" class="muted small" style="margin-top:12px; display:none;">Esta PC está conectada al servidor. Usa los mismos usuario y clave creados en el PC servidor (Configuración → Usuarios).</p>
     </div>
   </div>

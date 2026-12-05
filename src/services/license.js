@@ -130,13 +130,16 @@ function activate(userDataPath, token) {
     return { ok: false, message: MSG.LICENSE_EMPTY };
   }
   const machineId = getMachineId();
+  // Pegada desde un chat o un correo puede traer espacios o saltos de línea; un JWT no usa ninguno.
+  token = token.replace(/\s+/g, '');
+  if (!token) return { ok: false, message: MSG.LICENSE_EMPTY };
   try {
-    const payload = verifyToken(token.trim());
+    const payload = verifyToken(token);
     const v = validatePayload(payload, machineId);
     if (!v.ok) return { ok: false, message: v.message };
 
     writeLocalLicense(userDataPath, {
-      token: token.trim(),
+      token,
       machine_id: machineId,
       activated_at: new Date().toISOString(),
     });
