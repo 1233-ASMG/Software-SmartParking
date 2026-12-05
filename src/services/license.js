@@ -32,12 +32,17 @@ function getMachineId() {
     }
   }
 
+  // Solo datos estables: os.cpus() trae contadores de uso (times) y velocidad
+  // actual (speed) que cambian a cada instante; usarlo completo hacía que el
+  // Machine ID cambiara en cada llamada y ninguna licencia atada al PC validara.
+  const cpus = os.cpus() || [];
+  const cpuModelo = cpus.length ? String(cpus[0].model || '').trim() : '';
   const raw = [
     os.hostname(),
     os.platform(),
     os.arch(),
-    JSON.stringify(os.cpus() || []),
-    macs.sort().join(','),
+    `${cpuModelo}x${cpus.length}`,
+    [...new Set(macs.map((m) => m.toLowerCase()))].sort().join(','),
   ].join('|');
 
   const hash = crypto.createHash('sha256').update(raw).digest('hex');
