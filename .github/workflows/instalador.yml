@@ -45,6 +45,14 @@ jobs:
               --title "MR SMARTPARKING ${version}" --notes "$notas"
           gh release upload "v${version}" "$archivo" --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit "v${version}" --repo "$GITHUB_REPOSITORY" --notes "$notas"
+          # Solo queda el Release de esta versión (las anteriores no aceptan la llave nueva).
+          # Se borra el Release y su .exe; la etiqueta git se conserva.
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' | while read -r viejo; do
+            if [ "$viejo" != "v${version}" ] && [[ "$viejo" == v* ]]; then
+              echo "Borrando Release ${viejo}"
+              gh release delete "$viejo" --repo "$GITHUB_REPOSITORY" --yes
+            fi
+          done
 
       # Copia pública para clientes: el código es privado, el instalador va a 1233-ASMG/Instaladores.
       # Necesita el secreto INSTALADORES_TOKEN (token con permiso Contents: write sobre Instaladores).
@@ -66,3 +74,22 @@ jobs:
           gh release upload "$tag" "$archivo" --clobber --repo 1233-ASMG/Instaladores
           gh release edit "$tag" --repo 1233-ASMG/Instaladores --notes "$notas"
           echo "Descarga: https://github.com/1233-ASMG/Instaladores/releases/download/${tag}/$(basename "$archivo")"
+
+          # Enlace fijo que usa la web (urvicod): siempre la última versión.
+          # https://github.com/1233-ASMG/Instaladores/releases/download/smartparking-latest/MR_SMARTPARKING_Setup.exe
+          fijo="MR_SMARTPARKING_Setup.exe"
+          cp "$archivo" "$fijo"
+          gh release view smartparking-latest --repo 1233-ASMG/Instaladores >/dev/null 2>&1 || \
+            gh release create smartparking-latest --repo 1233-ASMG/Instaladores --target main \
+              --title "MR SmartParking (última versión)" --notes "$notas"
+          gh release upload smartparking-latest "$fijo" --clobber --repo 1233-ASMG/Instaladores
+          gh release edit smartparking-latest --repo 1233-ASMG/Instaladores \
+            --title "MR SmartParking ${version} (última versión)" --notes "$notas"
+
+          # Borra los Releases de versiones anteriores de SmartParking (no toca DalmatianCount).
+          gh release list --repo 1233-ASMG/Instaladores --limit 100 --json tagName --jq '.[].tagName' | while read -r viejo; do
+            if [[ "$viejo" == smartparking-v* ]] && [ "$viejo" != "$tag" ]; then
+              echo "Borrando Release ${viejo} de Instaladores"
+              gh release delete "$viejo" --repo 1233-ASMG/Instaladores --yes
+            fi
+          done

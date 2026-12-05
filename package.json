@@ -1,6 +1,6 @@
 {
   "name": "mr-smartparking",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "MR SMARTPARKING - Software de parqueadero offline",
   "main": "src/main.js",
   "scripts": {

@@ -146,3 +146,12 @@ test('acepta licencias de la llave original y de la nueva, y rechaza una ajena',
     license._setForTests({ publicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString() });
   }
 });
+
+test('la llave nueva embebida es la de Vercel (f1fbf730facd7e35)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/services/license.js'), 'utf8');
+  const pems = [...src.matchAll(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/g)]
+    .map((m) => m[0].replace(/\\n/g, '\n'));
+  const huellas = pems.map((p) => crypto.createHash('sha256')
+    .update(crypto.createPublicKey(p).export({ type: 'spki', format: 'der' })).digest('hex').slice(0, 16));
+  assert.deepEqual(huellas, ['e5f1fb4f1329f202', 'f1fbf730facd7e35']);
+});
