@@ -1,0 +1,29 @@
+name: instalador
+
+# Arma el instalador NSIS de MR SMARTPARKING en Windows real, solo si las pruebas pasan.
+# El .exe queda como artefacto: Actions > instalador > Artifacts. Sale sin firmar.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'claude/**']
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      # En CI electron-builder intenta publicar en GitHub Releases y pide GH_TOKEN.
+      - run: npm run dist:win -- --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MR-SMARTPARKING-Setup
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
