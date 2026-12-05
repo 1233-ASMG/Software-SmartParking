@@ -39,6 +39,8 @@ module.exports = {
   LICENSE_WRONG_SOFTWARE: 'Esta licencia no corresponde a este software.',
   LICENSE_WRONG_VERSION: 'Esta licencia no cubre esta versión del programa.',
   LICENSE_WRONG_MACHINE: 'Esta licencia no es válida para este equipo.',
+  LICENSE_NO_MACHINE: 'Esta licencia no está atada a un equipo. Pide una nueva con el Machine ID de este PC.',
+  LICENSE_CLOCK_BACK: 'La fecha del computador está atrasada. Corrígela y vuelve a abrir el programa.',
   LICENSE_EMPTY: 'Pega la licencia que te envió el administrador.',
 
   // Tickets / reports
