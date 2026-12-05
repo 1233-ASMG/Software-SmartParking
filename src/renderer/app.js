@@ -1459,18 +1459,27 @@ async function init(){
     $('wizardView').classList.add('hidden');
   }
 
+  // Al escribir se borra el mensaje anterior (antes quedaba "no coinciden" aunque el error fuera otro).
+  ['wizardEmail', 'wizardPassword', 'wizardPasswordConfirm'].forEach((id)=>{
+    $(id).addEventListener('input', ()=>{ $('wizardHint').textContent = ''; });
+  });
+
   $('wizardForm').onsubmit = async (e)=>{
     e.preventDefault();
     const email = $('wizardEmail').value.trim();
     const pwd = $('wizardPassword').value;
     const pwd2 = $('wizardPasswordConfirm').value;
     $('wizardHint').textContent = '';
-    if (pwd !== pwd2) {
-      $('wizardHint').textContent = 'Las contraseñas no coinciden.';
+    if (!email) {
+      $('wizardHint').textContent = 'Escribe el correo del administrador.';
       return;
     }
     if (pwd.length < 8) {
       $('wizardHint').textContent = 'La contraseña debe tener al menos 8 caracteres.';
+      return;
+    }
+    if (pwd !== pwd2) {
+      $('wizardHint').textContent = 'Las contraseñas no coinciden.';
       return;
     }
     const res = await window.api.createFirstAdmin(email, pwd);
@@ -1481,6 +1490,8 @@ async function init(){
     $('wizardView').classList.add('hidden');
     $('loginView').classList.remove('hidden');
     toast('Usuario administrador creado. Inicia sesión.');
+    // Las tarifas de fábrica son de ejemplo: cada parqueadero pone las suyas antes de cobrar.
+    if ($('loginHint')) $('loginHint').textContent = 'Antes de cobrar, revisa las tarifas en Configuración: vienen en $8.000 la hora carro y $4.000 moto.';
   };
 
   // Mostrar aviso en login si esta PC es CLIENT (conectada al servidor)
@@ -1542,6 +1553,8 @@ async function init(){
     }
     $('entryPlate').value='';
     $('entryNotes').value='';
+    // El tipo vuelve al primero (CARRO): si quedaba en MOTO, el siguiente carro salía como moto.
+    $('entryType').selectedIndex = 0;
     if ($('entryReservationNotice')) { $('entryReservationNotice').textContent = ''; $('entryReservationNotice').classList.remove('reservation-ok'); }
     toast('Entrada guardada');
     await refreshActive();
@@ -1848,7 +1861,16 @@ $('btnSaveLan').onclick = async () => {
     };
     const res = await window.api.createUser(state.actor, payload);
     if (!res.ok) return toast(res.message||'No se pudo crear');
-    $('userCreateHint').textContent = `Usuario creado. Clave temporal: ${res.tempPassword}`;
+    const hint = $('userCreateHint');
+    clearTimeout(window.__userHintTimer);
+    if (payload.tempPassword.trim()) {
+      // La escribió el administrador: no se repite en pantalla.
+      hint.textContent = 'Usuario creado con la clave que escribiste. Entrégasela al usuario.';
+    } else {
+      // Generada por el programa: se muestra una sola vez y se borra al minuto.
+      hint.textContent = `Usuario creado. Clave generada: ${res.tempPassword} (anótala, no se vuelve a mostrar)`;
+      window.__userHintTimer = setTimeout(()=>{ hint.textContent = 'Usuario creado.'; }, 60000);
+    }
     $('newUserEmail').value='';
     $('newUserPass').value='';
     await refreshUsers();
