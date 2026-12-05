@@ -1,3 +1,6 @@
 node_modules
 .env
 dist
+
+# Privada de licencias. La escribe tools/generar-llaves-licencia.mjs y no se sube.
+/tools/llaves-licencia/
