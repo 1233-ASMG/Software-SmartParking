@@ -27,3 +27,105 @@ test('Licencia solo con espacios o saltos de línea cuenta como vacía', () => {
   assert.equal(r.ok, false);
   assert.equal(r.message, require('../src/services/messages').LICENSE_EMPTY);
 });
+
+// --- Licencias firmadas con una llave de prueba ---
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const jwt = require('jsonwebtoken');
+const MSG = require('../src/services/messages');
+
+const PC_A = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+const PC_B = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d';
+const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+license._setForTests({ publicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString() });
+
+function firmar(extra = {}, opciones = {}) {
+  return jwt.sign({ sid: 3, major_max: 1, max_devices: 1, ...extra }, privateKey, {
+    algorithm: 'RS256', issuer: 'mrsmartservice', ...opciones,
+  });
+}
+
+function carpeta() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'sp-lic-'));
+}
+
+function en(pc, fn) {
+  license._setForTests({ source: pc });
+  try {
+    return fn();
+  } finally {
+    license._setForTests({ source: PC_A });
+  }
+}
+
+test('lee MachineGuid y IOPlatformUUID', () => {
+  assert.equal(license.parseRegMachineGuid('    MachineGuid    REG_SZ    3F2504E0-4F89-11D3-9A0C-0305E82C3301'), PC_A);
+  assert.equal(license.parseIoregUuid('"IOPlatformUUID" = "9B1DEB4D-3B7D-4BAD-9BDD-2B0D7B3DCB6D"'), PC_B);
+  assert.equal(license.parseRegMachineGuid('ERROR'), '');
+});
+
+test('el ID sale del sistema: cambiar hostname o MAC no lo cambia; otro PC sí', () => {
+  const a = en(PC_A, () => license.getMachineId());
+  assert.match(a, /^[0-9A-F]{16}$/);
+  assert.equal(en(PC_A, () => license.getMachineId()), a);
+  assert.notEqual(en(PC_B, () => license.getMachineId()), a);
+  // Sin fuente del sistema, la fórmula anterior.
+  assert.equal(en('', () => license.getMachineId()), license.getLegacyMachineId());
+});
+
+test('licencia atada a otro PC se rechaza (anti-copia de userData)', () => {
+  const dir = carpeta();
+  const midA = en(PC_A, () => license.getMachineId());
+  assert.equal(en(PC_A, () => license.activate(dir, firmar({ machine_id: midA }))).ok, true);
+  // Copiar license.json a otro PC no sirve.
+  const otro = carpeta();
+  fs.copyFileSync(path.join(dir, 'license.json'), path.join(otro, 'license.json'));
+  const st = en(PC_B, () => license.getStatus(otro));
+  assert.equal(st.active, false);
+  assert.equal(st.reason, MSG.LICENSE_WRONG_MACHINE);
+});
+
+test('licencia emitida con el ID anterior sigue valiendo en su PC', () => {
+  const dir = carpeta();
+  const r = license.activate(dir, firmar({ machine_id: license.getLegacyMachineId() }));
+  assert.equal(r.ok, true);
+  assert.equal(license.getStatus(dir).active, true);
+});
+
+test('licencia nueva sin machine_id no se activa', () => {
+  const r = license.activate(carpeta(), firmar());
+  assert.equal(r.ok, false);
+  assert.equal(r.message, MSG.LICENSE_NO_MACHINE);
+});
+
+test('licencia sin machine_id ya activada antes solo sigue en ese PC', () => {
+  const dir = carpeta();
+  const midA = en(PC_A, () => license.getMachineId());
+  fs.writeFileSync(path.join(dir, 'license.json'), JSON.stringify({ token: firmar(), machine_id: midA, activated_at: '2026-01-01T00:00:00Z' }));
+  assert.equal(en(PC_A, () => license.getStatus(dir)).active, true);
+  assert.equal(en(PC_B, () => license.getStatus(dir)).active, false);
+});
+
+test('atrasar el reloj no revive una licencia vencida', () => {
+  const dir = carpeta();
+  const mid = license.getMachineId();
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  assert.equal(license.activate(dir, firmar({ machine_id: mid, exp })).ok, true);
+  // El PC ya vio una fecha posterior al vencimiento y luego el reloj volvió atrás.
+  const fp = path.join(dir, 'license.json');
+  const local = JSON.parse(fs.readFileSync(fp, 'utf8'));
+  fs.writeFileSync(fp, JSON.stringify({ ...local, last_seen: Date.now() + 2 * 3600 * 1000 }));
+  assert.equal(license.getStatus(dir).active, false);
+  // Más de un día atrás: aviso de reloj.
+  fs.writeFileSync(fp, JSON.stringify({ ...local, last_seen: Date.now() + 3 * 24 * 3600 * 1000 }));
+  assert.equal(license.getStatus(dir).reason, MSG.LICENSE_CLOCK_BACK);
+});
+
+test('clockWentBack tolera un día', () => {
+  const ahora = Date.parse('2026-12-05T12:00:00Z');
+  assert.equal(license.clockWentBack(0, ahora), false);
+  assert.equal(license.clockWentBack(ahora + 3600 * 1000, ahora), false);
+  assert.equal(license.clockWentBack(ahora + 2 * 24 * 3600 * 1000, ahora), true);
+});

@@ -17,12 +17,72 @@ const APP_MAJOR = 1;
 // IMPORTANTE: este public key debe corresponder al PRIVATE_KEY que usas en tu API.
 // Puedes reemplazarlo por una variable de entorno si lo prefieres.
 const LICENSE_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3ACtZakO9r/InruVdwAb\nOkxin8HKL+g6rU+YWgF9RgScstrG3mn9TkomfqDAnTyG3PtM1G8NLniVpJ2b3Mmk\nsCxBH+xp1rHxwC5S7Uis6LBitx/CcKA2pP20WXoSfnmbp/l+JxGpZUHaDJtYgLwp\nNM9K2zSoZiwcPSmWQd1vLDlrawe1pTsSM5fggXW/ZATGtxJMRpzLXv1t6xFjkVh6\nI6IxhHwquD4Nt7V4rilD9gK3xfYRinY4Wd7eXtBAlYtqXrpRrnefjlG/Bic/gBiP\nW3HUz815KG8QySL1xQmCKcaTl6VuOyQZc5nLv0DWQiAWZqsQ7KZPBj8tpuNkP5Qe\nJwIDAQAB\n-----END PUBLIC KEY-----`;
+let publicKeyInUse = LICENSE_PUBLIC_KEY;
+
+// Margen para relojes que se corrigen solos (NTP, cambio de hora): 1 día.
+const CLOCK_TOLERANCE_MS = 24 * 60 * 60 * 1000;
+
+const { execFileSync } = require('child_process');
+
+/** MachineGuid de `reg query`, IOPlatformUUID de `ioreg` o machine-id de Linux. */
+function parseRegMachineGuid(salida) {
+  const m = /MachineGuid\s+REG_SZ\s+([0-9a-fA-F-]{36})/.exec(String(salida || ''));
+  return m ? m[1].toLowerCase() : '';
+}
+
+function parseIoregUuid(salida) {
+  const m = /"IOPlatformUUID"\s*=\s*"([0-9A-Fa-f-]{36})"/.exec(String(salida || ''));
+  return m ? m[1].toLowerCase() : '';
+}
+
+function readTrim(fp) {
+  try {
+    return fs.readFileSync(fp, 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
+function osMachineSource(platform = process.platform) {
+  try {
+    if (platform === 'win32') {
+      const reg = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
+      return parseRegMachineGuid(execFileSync(reg,
+        ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'],
+        { encoding: 'utf8', windowsHide: true, timeout: 5000 }));
+    }
+    if (platform === 'darwin') {
+      return parseIoregUuid(execFileSync('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'],
+        { encoding: 'utf8', timeout: 5000 }));
+    }
+    return readTrim('/etc/machine-id') || readTrim('/var/lib/dbus/machine-id');
+  } catch {
+    return '';
+  }
+}
+
+let machineSource = osMachineSource;
 
 /**
- * Identificador único de la máquina (para validación de licencia).
- * @returns {string} Hash corto basado en hostname, plataforma, MAC, etc.
+ * Machine ID: 16 hex en mayúscula, a partir del identificador del sistema
+ * operativo (MachineGuid / IOPlatformUUID / machine-id). No depende del
+ * nombre del PC ni de las tarjetas de red: cambiar el hostname o una MAC (o
+ * conectar una VPN) ya no cambia el ID, y copiar userData a otro PC no sirve.
+ * Si el sistema no da un identificador, usa la fórmula anterior.
  */
 function getMachineId() {
+  const fuente = machineSource();
+  if (fuente) {
+    return crypto.createHash('sha256').update(`smartparking-equipo-v2|${fuente}`).digest('hex').slice(0, 16).toUpperCase();
+  }
+  return getLegacyMachineId();
+}
+
+/**
+ * Fórmula anterior (hostname, plataforma, CPU y MACs). Solo para aceptar las
+ * licencias ya emitidas con ese ID.
+ */
+function getLegacyMachineId() {
   // Combinamos varios identificadores para que sea estable por PC.
   const nics = os.networkInterfaces();
   const macs = [];
@@ -71,14 +131,37 @@ function writeLocalLicense(userDataPath, data) {
   fs.writeFileSync(fp, JSON.stringify(data, null, 2), 'utf8');
 }
 
-function verifyToken(token) {
-  return jwt.verify(token, LICENSE_PUBLIC_KEY, {
+/**
+ * Verifica firma, emisor y vencimiento. El vencimiento se compara contra la
+ * fecha más alta vista en este PC (`last_seen`), no solo contra el reloj:
+ * atrasar el reloj de Windows no revive una licencia vencida.
+ */
+function verifyToken(token, lastSeenMs = 0) {
+  const ahora = Math.max(Date.now(), Number(lastSeenMs) || 0);
+  return jwt.verify(token, publicKeyInUse, {
     algorithms: ['RS256'],
     issuer: 'mrsmartservice',
+    clockTimestamp: Math.floor(ahora / 1000),
   });
 }
 
-function validatePayload(payload, currentMachineId) {
+/** true si el reloj del PC está más de un día antes de la última fecha vista. */
+function clockWentBack(lastSeenMs, now = Date.now()) {
+  const visto = Number(lastSeenMs) || 0;
+  return visto > 0 && now < visto - CLOCK_TOLERANCE_MS;
+}
+
+function machineMatches(payloadMid, ids) {
+  return ids.some((id) => id && String(id).trim().toUpperCase() === payloadMid);
+}
+
+/**
+ * @param {object} payload
+ * @param {string|string[]} currentMachineIds ID actual (y el anterior, para licencias viejas)
+ * @param {{ allowUnbound?: boolean }} opciones allowUnbound: solo para una licencia
+ *   sin machine_id que ya estaba activada en este PC antes de esta versión.
+ */
+function validatePayload(payload, currentMachineIds, opciones = {}) {
   const sid = Number(payload?.sid);
   const majorMax = Number(payload?.major_max);
   if (!Number.isFinite(sid) || sid !== SOFTWARE_ID) {
@@ -87,12 +170,14 @@ function validatePayload(payload, currentMachineId) {
   if (!Number.isFinite(majorMax) || majorMax < APP_MAJOR) {
     return { ok: false, message: MSG.LICENSE_WRONG_VERSION };
   }
-  const payloadMid = payload?.machine_id ? String(payload.machine_id).trim().toUpperCase() : null;
-  if (payloadMid && currentMachineId) {
-    const current = String(currentMachineId).trim().toUpperCase();
-    if (current !== payloadMid) {
-      return { ok: false, message: MSG.LICENSE_WRONG_MACHINE };
-    }
+  const ids = Array.isArray(currentMachineIds) ? currentMachineIds : [currentMachineIds];
+  const payloadMid = payload?.machine_id ? String(payload.machine_id).trim().toUpperCase() : '';
+  if (!payloadMid) {
+    // Una licencia sin equipo serviría en cualquier PC.
+    return opciones.allowUnbound ? { ok: true } : { ok: false, message: MSG.LICENSE_NO_MACHINE };
+  }
+  if (!machineMatches(payloadMid, ids)) {
+    return { ok: false, message: MSG.LICENSE_WRONG_MACHINE };
   }
   return { ok: true };
 }
@@ -102,11 +187,27 @@ function getStatus(userDataPath) {
   if (!local || !local.token) {
     return { ok: true, active: false };
   }
+  const now = Date.now();
+  if (clockWentBack(local.last_seen, now)) {
+    return { ok: true, active: false, reason: MSG.LICENSE_CLOCK_BACK };
+  }
   try {
-    const payload = verifyToken(local.token);
+    const payload = verifyToken(local.token, local.last_seen);
     const currentMid = getMachineId();
-    const v = validatePayload(payload, currentMid);
+    const legacyMid = getLegacyMachineId();
+    // Licencia sin equipo activada con una versión anterior: sigue valiendo solo
+    // en el PC donde se activó (el ID quedó guardado en license.json).
+    const allowUnbound = Boolean(local.machine_id) &&
+      machineMatches(String(local.machine_id).trim().toUpperCase(), [currentMid, legacyMid]);
+    const v = validatePayload(payload, [currentMid, legacyMid], { allowUnbound });
     if (!v.ok) return { ok: true, active: false, reason: v.message };
+    if (!local.last_seen || now > Number(local.last_seen)) {
+      try {
+        writeLocalLicense(userDataPath, { ...local, last_seen: now });
+      } catch {
+        // Solo lectura: la licencia sigue activa.
+      }
+    }
     return {
       ok: true,
       active: true,
@@ -134,14 +235,19 @@ function activate(userDataPath, token) {
   token = token.replace(/\s+/g, '');
   if (!token) return { ok: false, message: MSG.LICENSE_EMPTY };
   try {
-    const payload = verifyToken(token);
-    const v = validatePayload(payload, machineId);
+    const previa = readLocalLicense(userDataPath);
+    if (previa && clockWentBack(previa.last_seen)) {
+      return { ok: false, message: MSG.LICENSE_CLOCK_BACK };
+    }
+    const payload = verifyToken(token, previa?.last_seen);
+    const v = validatePayload(payload, [machineId, getLegacyMachineId()]);
     if (!v.ok) return { ok: false, message: v.message };
 
     writeLocalLicense(userDataPath, {
       token,
       machine_id: machineId,
       activated_at: new Date().toISOString(),
+      last_seen: Math.max(Date.now(), Number(previa?.last_seen) || 0),
     });
 
     return { ok: true, machine_id: machineId, payload };
@@ -150,10 +256,23 @@ function activate(userDataPath, token) {
   }
 }
 
+/** Solo para pruebas (`node --test`): otra llave pública y otra fuente de ID. */
+function _setForTests({ publicKey, source } = {}) {
+  if (!process.env.NODE_TEST_CONTEXT) throw new Error('Solo en pruebas');
+  if (publicKey) publicKeyInUse = publicKey;
+  if (source !== undefined) machineSource = typeof source === 'function' ? source : () => source;
+}
+
 module.exports = {
   SOFTWARE_ID,
   APP_MAJOR,
   getMachineId,
+  getLegacyMachineId,
+  parseRegMachineGuid,
+  parseIoregUuid,
+  clockWentBack,
+  validatePayload,
   getStatus,
   activate,
+  _setForTests,
 };
