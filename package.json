@@ -6,7 +6,11 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron .",
+    "build": "electron-builder --win",
     "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux",
     "postinstall": "electron-builder install-app-deps || echo postinstall ok",
     "test": "node --test tests/license.test.js tests/billing.test.js"
   },
