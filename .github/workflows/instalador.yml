@@ -45,3 +45,24 @@ jobs:
               --title "MR SMARTPARKING ${version}" --notes "$notas"
           gh release upload "v${version}" "$archivo" --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit "v${version}" --repo "$GITHUB_REPOSITORY" --notes "$notas"
+
+      # Copia pública para clientes: el código es privado, el instalador va a 1233-ASMG/Instaladores.
+      # Necesita el secreto INSTALADORES_TOKEN (token con permiso Contents: write sobre Instaladores).
+      # Sin el secreto este paso no hace nada.
+      - name: Publicar en el repo Instaladores
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publicar]')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.INSTALADORES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "Sin INSTALADORES_TOKEN: no se copia al repo Instaladores."; exit 0; fi
+          version=$(node -p "require('./package.json').version")
+          archivo="dist/MR_SMARTPARKING_Setup_${version}.exe"
+          tag="smartparking-v${version}"
+          suma=$(sha256sum "$archivo" | cut -d' ' -f1)
+          notas="Instalador para Windows de MR SmartParking ${version}. SHA-256: ${suma}"
+          gh release view "$tag" --repo 1233-ASMG/Instaladores >/dev/null 2>&1 || \
+            gh release create "$tag" --repo 1233-ASMG/Instaladores --target main --title "MR SmartParking ${version}" --notes "$notas"
+          gh release upload "$tag" "$archivo" --clobber --repo 1233-ASMG/Instaladores
+          gh release edit "$tag" --repo 1233-ASMG/Instaladores --notes "$notas"
+          echo "Descarga: https://github.com/1233-ASMG/Instaladores/releases/download/${tag}/$(basename "$archivo")"
