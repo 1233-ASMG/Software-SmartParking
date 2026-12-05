@@ -12,7 +12,7 @@
     "dist:mac": "electron-builder --mac",
     "dist:linux": "electron-builder --linux",
     "postinstall": "electron-builder install-app-deps || echo postinstall ok",
-    "test": "node --test tests/license.test.js tests/billing.test.js"
+    "test": "node --test tests/license.test.js tests/license-keys.test.js tests/billing.test.js"
   },
   "author": "MR",
   "license": "MIT",

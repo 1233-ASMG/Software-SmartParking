@@ -13,6 +13,14 @@ const SOFTWARE_ID = 3;
 // Si el cliente compra upgrade, le generas otra licencia con major_max >= APP_MAJOR.
 const APP_MAJOR = 1;
 
+// Llave pública NUEVA, para rotar sin invalidar las licencias ya entregadas.
+// No es una llave real. Sustituye TODO este texto por el PEM que imprime
+// `node tools/generar-llaves-licencia.mjs` (con BEGIN PUBLIC KEY y END PUBLIC KEY).
+// Dónde pegarla: esta constante, en src/services/license.js.
+// Mientras no sea un PEM RSA válido, el programa la ignora y solo acepta
+// LICENSE_PUBLIC_KEY (la de abajo). Pasos completos: tools/README-llaves-licencia.md
+const LICENSE_PUBLIC_KEY_NUEVA = 'PEGAR_AQUI_LA_NUEVA_LLAVE_PUBLICA';
+
 // 🔐 Public key (RS256) para verificar la licencia (JWT)
 // IMPORTANTE: este public key debe corresponder al PRIVATE_KEY que usas en tu API.
 // Puedes reemplazarlo por una variable de entorno si lo prefieres.
@@ -71,11 +79,63 @@ function writeLocalLicense(userDataPath, data) {
   fs.writeFileSync(fp, JSON.stringify(data, null, 2), 'utf8');
 }
 
-function verifyToken(token) {
-  return jwt.verify(token, LICENSE_PUBLIC_KEY, {
+// La actual primero: las licencias ya entregadas siguen valiendo.
+// La nueva entra en la lista en cuanto LICENSE_PUBLIC_KEY_NUEVA sea un PEM RSA.
+const LICENSE_TRUSTED_PUBLIC_KEYS = [
+  LICENSE_PUBLIC_KEY,
+  LICENSE_PUBLIC_KEY_NUEVA,
+];
+
+function esLlavePublicaRsa(valor) {
+  if (typeof valor !== 'string' || !valor.includes('BEGIN PUBLIC KEY')) return false;
+  try {
+    const key = crypto.createPublicKey(valor);
+    return key.type === 'public' && key.asymmetricKeyType === 'rsa';
+  } catch {
+    return false;
+  }
+}
+
+function llavesPublicasConfiables(lista = LICENSE_TRUSTED_PUBLIC_KEYS) {
+  if (!Array.isArray(lista)) return [];
+  return lista.filter(esLlavePublicaRsa);
+}
+
+/**
+ * Verifica el JWT con cualquiera de las llaves públicas RSA de la lista.
+ * Las entradas que no sean un PEM RSA usable se ignoran (el placeholder).
+ * Si la firma coincide pero el token está vencido o el issuer no es
+ * mrsmartservice, no se prueba otra llave: esa ya era la pareja.
+ * @param {string} token
+ * @param {string[]} [llaves]
+ * @param {import('jsonwebtoken').VerifyOptions} [opcionesJwt] p. ej. clockTimestamp
+ */
+function verificarTokenConLlaves(token, llaves = LICENSE_TRUSTED_PUBLIC_KEYS, opcionesJwt = {}) {
+  const lista = llavesPublicasConfiables(llaves);
+  const opts = {
     algorithms: ['RS256'],
     issuer: 'mrsmartservice',
-  });
+    ...opcionesJwt,
+  };
+  if (!lista.length) {
+    const err = new Error('invalid signature');
+    err.name = 'JsonWebTokenError';
+    throw err;
+  }
+  let ultimo;
+  for (const llave of lista) {
+    try {
+      return jwt.verify(token, llave, opts);
+    } catch (e) {
+      ultimo = e;
+      if (!e || !/invalid signature/i.test(String(e.message))) throw e;
+    }
+  }
+  throw ultimo;
+}
+
+function verifyToken(token) {
+  return verificarTokenConLlaves(token);
 }
 
 function validatePayload(payload, currentMachineId) {
@@ -153,6 +213,10 @@ function activate(userDataPath, token) {
 module.exports = {
   SOFTWARE_ID,
   APP_MAJOR,
+  LICENSE_PUBLIC_KEY,
+  LICENSE_PUBLIC_KEY_NUEVA,
+  llavesPublicasConfiables,
+  verificarTokenConLlaves,
   getMachineId,
   getStatus,
   activate,
