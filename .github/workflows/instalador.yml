@@ -85,3 +85,15 @@ jobs:
             gh release create "$tag" --repo 1233-ASMG/Instaladores --target main --title "MR SmartParking ${version}" --notes "$notas"
           gh release upload "$tag" "$archivo" --repo 1233-ASMG/Instaladores
           echo "Descarga: https://github.com/1233-ASMG/Instaladores/releases/download/${tag}/$(basename "$archivo")"
+
+          # Enlace fijo que usa la web (urvicod): siempre la última versión. Este sí se reemplaza
+          # (es su función); el de la versión numerada de arriba no.
+          # https://github.com/1233-ASMG/Instaladores/releases/download/smartparking-latest/MR_SMARTPARKING_Setup.exe
+          fijo="MR_SMARTPARKING_Setup.exe"
+          cp "$archivo" "$fijo"
+          gh release view smartparking-latest --repo 1233-ASMG/Instaladores >/dev/null 2>&1 || \
+            gh release create smartparking-latest --repo 1233-ASMG/Instaladores --target main \
+              --title "MR SmartParking (última versión)" --notes "$notas"
+          gh release upload smartparking-latest "$fijo" --clobber --repo 1233-ASMG/Instaladores
+          gh release edit smartparking-latest --repo 1233-ASMG/Instaladores \
+            --title "MR SmartParking ${version} (última versión)" --notes "$notas"

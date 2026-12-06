@@ -2,8 +2,9 @@
  * Licencia de MR SmartParking.
  *
  * - La licencia es un JWT RS256 firmado por el portal de URVICOD (iss mrsmartservice, sid 3).
- *   Desde 0.6.0 se verifica con la llave sp-2026-12: la anterior quedó expuesta en el
- *   historial de otro repositorio y con ella se podían falsificar licencias.
+ *   El portal firma con la llave nueva (2026-12-05, huella f1fbf730facd7e35). La original se
+ *   sigue aceptando para que las licencias ya entregadas no dejen de valer (ver PUBLIC_KEYS).
+ * - Atrasar el reloj no revive una licencia vencida: se guarda la fecha más alta vista (last_seen).
  * - La licencia SIEMPRE va atada a un equipo (machine_id). El ID v2 sale del identificador
  *   que el sistema operativo asigna al instalarse (MachineGuid en Windows), no de la red
  *   ni del nombre del PC, así que no cambia al conectar un wifi o una VPN.
@@ -25,25 +26,23 @@ const SOFTWARE_ID = 3;
 // ✅ Debe coincidir con el major del software (v1 -> 1, v2 -> 2, etc.)
 const APP_MAJOR = 1;
 
-// 🔐 Llave pública sp-2026-12 (RS256). La privada solo está en el servidor del portal.
-const LICENSE_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAiS9+wFb8APHx1VtnFCew
-Nq+Z7a82OzN91oQtbwL2CG5W9k6dlVCuL6FpV3ZOYi1eGQ1hwfcSRUJxeQg+4tyN
-UIN/q17p9gRsl/tuXj6fKPL1a7/TK8Rp7LRiVN7XUf9k1nvMw+wmqp5XwQzafKAT
-VxxUEBgzQQOqXLGR3bs7y5KQnxBEaiZSesDuTvshZ8x56FnknA89AtrhI316tQDN
-cnSM3x/fzp7B0+q8o7x8stBiIF/kHhNm4UxmERvmGiu2nXPdxoHXMCCzb1kqwKgN
-7405oQPY6EkwQjfw0wtHRQbpBF1J37sW1E3JCgq82vksLAuEQGiUJg8yh7wlRY/6
-dwIDAQAB
------END PUBLIC KEY-----`;
+// 🔐 Llaves públicas aceptadas (RS256). Las privadas solo están en el servidor del portal.
+// - Original: con ella se emitieron las licencias hasta 0.5.2. ⚠️ Su privada quedó expuesta en el
+//   historial de otro repositorio: cuando se hayan reemitido las licencias viejas, quitarla.
+// - Nueva (2026-12-05, huella f1fbf730facd7e35): pareja de SMARTPARKING_LICENCIA_PRIVADA en Vercel.
+const LICENSE_PUBLIC_KEY_ORIGINAL = `-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3ACtZakO9r/InruVdwAb\nOkxin8HKL+g6rU+YWgF9RgScstrG3mn9TkomfqDAnTyG3PtM1G8NLniVpJ2b3Mmk\nsCxBH+xp1rHxwC5S7Uis6LBitx/CcKA2pP20WXoSfnmbp/l+JxGpZUHaDJtYgLwp\nNM9K2zSoZiwcPSmWQd1vLDlrawe1pTsSM5fggXW/ZATGtxJMRpzLXv1t6xFjkVh6\nI6IxhHwquD4Nt7V4rilD9gK3xfYRinY4Wd7eXtBAlYtqXrpRrnefjlG/Bic/gBiP\nW3HUz815KG8QySL1xQmCKcaTl6VuOyQZc5nLv0DWQiAWZqsQ7KZPBj8tpuNkP5Qe\nJwIDAQAB\n-----END PUBLIC KEY-----`;
+const LICENSE_PUBLIC_KEY_NUEVA = `-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAs4a/KtGJ3UnAH17xMH3z\nCrI0n7jfMpNekFb/UpTCJuB6eDI5cmi8l/J+eCd2sCm6dKMGUG5KVBqMROHXah08\naHg4XWKBr3nMqT9KDkkitqRMreerE+1b8YiJHfDZffLBI56CRGJGUqNGorIa7gCw\nK6WTWi3iFt+79MVAmgVdOQMaGkerQGWmn/WBlpbhE/OFWplte3rD8lrtwdzDTHbX\nth/afbdLAKMBvbihJT/h8ldgo+YWbBihoRyzqNpWP2gxFCk0fQUbMHvZaYqADbZ1\n+kfwltzK0P44DIuDiA3Sg6nT7gdGYEf23hgP24w/0LHHirn8U2bG3roX9KWj0hxt\nqwIDAQAB\n-----END PUBLIC KEY-----`;
+let publicKeysInUse = [LICENSE_PUBLIC_KEY_NUEVA, LICENSE_PUBLIC_KEY_ORIGINAL];
 
-let publicKey = LICENSE_PUBLIC_KEY;
+// Margen para relojes que se corrigen solos (NTP, cambio de hora): 1 día.
+const CLOCK_TOLERANCE_MS = 24 * 60 * 60 * 1000;
 
 /** Solo pruebas (node --test): verificar con otra llave. */
 function useTestPublicKey(pem) {
   if (!process.env.NODE_TEST_CONTEXT) {
     throw new Error('La llave pública no se cambia en el programa instalado');
   }
-  publicKey = pem;
+  publicKeysInUse = Array.isArray(pem) ? pem : [pem];
 }
 
 const PORTAL_URL = 'https://urvicod-web.vercel.app';
@@ -63,21 +62,29 @@ function readIfExists(file) {
   }
 }
 
+/** MachineGuid de `reg query` e IOPlatformUUID de `ioreg`. */
+function parseRegMachineGuid(salida) {
+  const m = /MachineGuid\s+REG_SZ\s+([0-9a-fA-F-]{36})/.exec(String(salida || ''));
+  return m ? m[1].toLowerCase() : '';
+}
+
+function parseIoregUuid(salida) {
+  const m = /"IOPlatformUUID"\s*=\s*"([0-9A-Fa-f-]{36})"/.exec(String(salida || ''));
+  return m ? m[1].toLowerCase() : '';
+}
+
 function systemId() {
   try {
     if (process.platform === 'win32') {
-      const out = execFileSync(
-        'reg',
+      // Ruta completa: un reg.exe puesto en otra carpeta del PATH no se ejecuta.
+      const reg = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
+      return parseRegMachineGuid(execFileSync(reg,
         ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid', '/reg:64'],
-        { encoding: 'utf8', windowsHide: true, timeout: 5000 }
-      );
-      const m = /MachineGuid\s+REG_SZ\s+([0-9a-fA-F-]{36})/.exec(out);
-      return m ? m[1].toLowerCase() : '';
+        { encoding: 'utf8', windowsHide: true, timeout: 5000 }));
     }
     if (process.platform === 'darwin') {
-      const out = execFileSync('ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], { encoding: 'utf8', timeout: 5000 });
-      const m = /"IOPlatformUUID"\s*=\s*"([^"]+)"/.exec(out);
-      return m ? m[1].toLowerCase() : '';
+      return parseIoregUuid(execFileSync('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'],
+        { encoding: 'utf8', timeout: 5000 }));
     }
     return readIfExists('/etc/machine-id') || readIfExists('/var/lib/dbus/machine-id');
   } catch {
@@ -85,7 +92,10 @@ function systemId() {
   }
 }
 
+let testSource;
+
 function hardwareId() {
+  if (process.env.NODE_TEST_CONTEXT && testSource !== undefined) return testSource();
   if (process.env.NODE_TEST_CONTEXT && process.env.SMARTPARKING_HW_PRUEBA !== undefined) {
     return process.env.SMARTPARKING_HW_PRUEBA;
   }
@@ -138,7 +148,7 @@ function licenseFilePath(userDataPath) {
   return path.join(userDataPath, 'license.json');
 }
 
-const CAMPOS_FIRMADOS = ['token', 'machine_id', 'activated_at', 'clave', 'estado', 'motivo', 'ultima_verificacion'];
+const CAMPOS_FIRMADOS = ['token', 'machine_id', 'activated_at', 'last_seen', 'clave', 'estado', 'motivo', 'ultima_verificacion'];
 
 function firmaLocal(datos) {
   const texto = JSON.stringify(CAMPOS_FIRMADOS.map((k) => (datos[k] === undefined ? null : datos[k])));
@@ -179,14 +189,46 @@ function writeLocalLicense(userDataPath, data) {
 
 // ---------------------------------------------------------------- validación
 
-function verifyToken(token) {
-  return jwt.verify(token, publicKey, {
-    algorithms: ['RS256'],
-    issuer: 'mrsmartservice',
-  });
+/**
+ * Verifica firma, emisor y vencimiento. El vencimiento se compara contra la fecha más alta
+ * vista en este PC (last_seen), no solo contra el reloj.
+ */
+function verifyToken(token, lastSeenMs = 0) {
+  const ahora = Math.max(Date.now(), Number(lastSeenMs) || 0);
+  let ultimoError;
+  for (const llave of publicKeysInUse) {
+    try {
+      return jwt.verify(token, llave, {
+        algorithms: ['RS256'],
+        issuer: 'mrsmartservice',
+        clockTimestamp: Math.floor(ahora / 1000),
+      });
+    } catch (e) {
+      ultimoError = e;
+      // Firma de otra llave: probar la siguiente. Vencida o mal formada: no sirve con ninguna.
+      if (!(e && e.name === 'JsonWebTokenError' && /signature/.test(String(e.message)))) throw e;
+    }
+  }
+  throw ultimoError || new Error('invalid signature');
 }
 
-function validatePayload(payload) {
+/** true si el reloj del PC está más de un día antes de la última fecha vista. */
+function clockWentBack(lastSeenMs, now = Date.now()) {
+  const visto = Number(lastSeenMs) || 0;
+  return visto > 0 && now < visto - CLOCK_TOLERANCE_MS;
+}
+
+function machineMatches(payloadMid, ids) {
+  return ids.some((id) => id && String(id).trim().toUpperCase() === payloadMid);
+}
+
+/**
+ * @param {object} payload
+ * @param {string[]} [currentMachineIds] ID actual y el anterior (licencias viejas)
+ * @param {{ allowUnbound?: boolean }} [opciones] allowUnbound: solo para una licencia sin
+ *   machine_id que ya estaba activada en este PC antes de 0.5.3.
+ */
+function validatePayload(payload, currentMachineIds = [getMachineId(), getLegacyMachineId()], opciones = {}) {
   const sid = Number(payload?.sid);
   const majorMax = Number(payload?.major_max);
   if (!Number.isFinite(sid) || sid !== SOFTWARE_ID) {
@@ -195,11 +237,13 @@ function validatePayload(payload) {
   if (!Number.isFinite(majorMax) || majorMax < APP_MAJOR) {
     return { ok: false, message: MSG.LICENSE_WRONG_VERSION };
   }
-  // Toda licencia va atada a un equipo: una sin machine_id serviría en cualquier PC.
+  const ids = Array.isArray(currentMachineIds) ? currentMachineIds : [currentMachineIds];
   const payloadMid = payload?.machine_id ? String(payload.machine_id).trim().toUpperCase() : '';
-  if (!payloadMid || (payloadMid !== getMachineId() && payloadMid !== getLegacyMachineId())) {
-    return { ok: false, message: MSG.LICENSE_WRONG_MACHINE };
+  if (!payloadMid) {
+    // Una licencia sin equipo serviría en cualquier PC.
+    return opciones.allowUnbound ? { ok: true } : { ok: false, message: MSG.LICENSE_NO_MACHINE };
   }
+  if (!machineMatches(payloadMid, ids)) return { ok: false, message: MSG.LICENSE_WRONG_MACHINE };
   return { ok: true };
 }
 
@@ -213,12 +257,25 @@ function getStatus(userDataPath) {
   const local = readLocalLicense(userDataPath);
   if (!local) return { ok: true, active: false };
   if (local.alterado) return { ok: true, active: false, reason: MSG.LICENSE_TAMPERED };
+  const now = Date.now();
+  if (clockWentBack(local.last_seen, now)) return { ok: true, active: false, reason: MSG.LICENSE_CLOCK_BACK };
   try {
-    const payload = verifyToken(local.token);
-    const v = validatePayload(payload);
+    const payload = verifyToken(local.token, local.last_seen);
+    const ids = [getMachineId(), getLegacyMachineId()];
+    // Licencia sin equipo activada con una versión anterior: sigue valiendo solo en el PC
+    // donde se activó (el ID quedó guardado en license.json, que va firmado).
+    const allowUnbound = Boolean(local.machine_id) && machineMatches(String(local.machine_id).trim().toUpperCase(), ids);
+    const v = validatePayload(payload, ids, { allowUnbound });
     if (!v.ok) return { ok: true, active: false, reason: v.message };
     const bloqueo = remoteBlock(local);
     if (bloqueo) return { ok: true, active: false, reason: bloqueo };
+    if (!local.last_seen || now > Number(local.last_seen)) {
+      try {
+        writeLocalLicense(userDataPath, { ...local, last_seen: now });
+      } catch {
+        // Solo lectura: la licencia sigue activa.
+      }
+    }
     return {
       ok: true,
       active: true,
@@ -248,7 +305,10 @@ function activate(userDataPath, token, clave = null) {
   token = token.replace(/\s+/g, '');
   if (!token) return { ok: false, message: MSG.LICENSE_EMPTY };
   try {
-    const payload = verifyToken(token);
+    const previa = readLocalLicense(userDataPath);
+    const lastSeen = previa && !previa.alterado ? Number(previa.last_seen) || 0 : 0;
+    if (clockWentBack(lastSeen)) return { ok: false, message: MSG.LICENSE_CLOCK_BACK };
+    const payload = verifyToken(token, lastSeen);
     const v = validatePayload(payload);
     if (!v.ok) return { ok: false, message: v.message };
     const machineId = getMachineId();
@@ -256,6 +316,7 @@ function activate(userDataPath, token, clave = null) {
       token,
       machine_id: machineId,
       activated_at: new Date().toISOString(),
+      last_seen: Math.max(Date.now(), lastSeen),
       clave,
       estado: 'vigente',
       motivo: null,
@@ -375,8 +436,21 @@ module.exports = {
   activateOnline,
   releaseOnline,
   verifyIfDue,
+  parseRegMachineGuid,
+  parseIoregUuid,
+  clockWentBack,
+  validatePayload,
   // pruebas
   useTestPublicKey,
   forgetHardware,
   readLocalLicense,
+  writeLocalLicense,
+  _setForTests,
 };
+
+/** Solo para pruebas (`node --test`): otra llave pública y otra fuente de ID. */
+function _setForTests({ publicKey: llave, source } = {}) {
+  if (!process.env.NODE_TEST_CONTEXT) throw new Error('Solo en pruebas');
+  if (llave) publicKeysInUse = Array.isArray(llave) ? llave : [llave];
+  if (source !== undefined) testSource = typeof source === 'function' ? source : () => source;
+}
