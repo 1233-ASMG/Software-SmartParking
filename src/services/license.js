@@ -270,9 +270,21 @@ function activate(userDataPath, token, clave = null) {
 
 // ---------------------------------------------------------------- activación en línea
 
+/** true en el programa instalado (Electron empaquetado). En pruebas (node --test), false. */
+function programaInstalado() {
+  try {
+    const electron = require('electron');
+    return typeof electron === 'object' && !!(electron.app && electron.app.isPackaged);
+  } catch {
+    return false;
+  }
+}
+
 function portalUrl() {
-  // Solo cambia en pruebas. Un servidor falso no puede firmar licencias: no tiene la llave privada.
-  return String(process.env.URVICOD_PORTAL_URL || PORTAL_URL).replace(/\/+$/, '');
+  // El portal solo se cambia en pruebas y desarrollo. En el programa instalado no: un servidor
+  // falso no puede firmar licencias, pero sí podría responder "vigente" a una licencia liberada.
+  const prueba = programaInstalado() ? '' : process.env.URVICOD_PORTAL_URL;
+  return String(prueba || PORTAL_URL).replace(/\/+$/, '');
 }
 
 function normalizeKey(text) {
