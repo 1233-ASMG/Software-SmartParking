@@ -7,14 +7,20 @@ on:
   push:
     branches: [main, 'claude/**']
 
+# Por defecto, solo lectura. El trabajo que publica pide escritura aparte.
+permissions:
+  contents: read
+
 jobs:
   windows:
     runs-on: windows-2022
     timeout-minutes: 30
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -29,32 +35,46 @@ jobs:
           path: dist/*.exe
           if-no-files-found: error
           retention-days: 30
-      # Solo si el commit lo pide con [publicar]: crea (o actualiza) el Release de esta versión.
+
+  # Solo si el commit en main lo pide con [publicar]. Publica el .exe que se compiló y probó
+  # arriba. No reemplaza un instalador ya publicado: para cambiarlo, sube la versión.
+  publicar:
+    needs: windows
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publicar]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: MR-SMARTPARKING-Setup
+          path: dist
       - name: Publicar en Releases
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publicar]')
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           version=$(node -p "require('./package.json').version")
           archivo="dist/MR_SMARTPARKING_Setup_${version}.exe"
           test -f "$archivo"
-          notas="Instalador de Windows (sin firmar) de MR SMARTPARKING ${version}. Compilado desde ${GITHUB_SHA} (rama ${GITHUB_REF_NAME}) después de pasar las pruebas en Windows. La licencia se activa con el Machine ID que muestra el programa."
+          notas="Instalador de Windows (sin firmar) de MR SMARTPARKING ${version}. Compilado desde ${GITHUB_SHA} después de pasar las pruebas en Windows. Se activa con la clave de producto SMPK-XXXX-XXXX-XXXX."
           gh release view "v${version}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "v${version}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "MR SMARTPARKING ${version}" --notes "$notas"
-          gh release upload "v${version}" "$archivo" --clobber --repo "$GITHUB_REPOSITORY"
-          gh release edit "v${version}" --repo "$GITHUB_REPOSITORY" --notes "$notas"
+          gh release upload "v${version}" "$archivo" --repo "$GITHUB_REPOSITORY"
 
-      # Copia pública para clientes: el código es privado, el instalador va a 1233-ASMG/Instaladores.
-      # Necesita el secreto INSTALADORES_TOKEN (token con permiso Contents: write sobre Instaladores).
+      # Copia pública para clientes en 1233-ASMG/Instaladores.
+      # Necesita el secreto INSTALADORES_TOKEN (token con Contents: write solo sobre Instaladores).
       # Sin el secreto este paso no hace nada.
       - name: Publicar en el repo Instaladores
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publicar]')
-        shell: bash
         env:
           GH_TOKEN: ${{ secrets.INSTALADORES_TOKEN }}
         run: |
+          set -euo pipefail
           if [ -z "$GH_TOKEN" ]; then echo "Sin INSTALADORES_TOKEN: no se copia al repo Instaladores."; exit 0; fi
           version=$(node -p "require('./package.json').version")
           archivo="dist/MR_SMARTPARKING_Setup_${version}.exe"
@@ -63,6 +83,5 @@ jobs:
           notas="Instalador para Windows de MR SmartParking ${version}. SHA-256: ${suma}"
           gh release view "$tag" --repo 1233-ASMG/Instaladores >/dev/null 2>&1 || \
             gh release create "$tag" --repo 1233-ASMG/Instaladores --target main --title "MR SmartParking ${version}" --notes "$notas"
-          gh release upload "$tag" "$archivo" --clobber --repo 1233-ASMG/Instaladores
-          gh release edit "$tag" --repo 1233-ASMG/Instaladores --notes "$notas"
+          gh release upload "$tag" "$archivo" --repo 1233-ASMG/Instaladores
           echo "Descarga: https://github.com/1233-ASMG/Instaladores/releases/download/${tag}/$(basename "$archivo")"

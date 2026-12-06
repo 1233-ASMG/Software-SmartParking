@@ -54,6 +54,8 @@ contextBridge.exposeInMainWorld('api', {
   getMachineId: () => ipcRenderer.invoke('license:machineId'),
   getLicenseStatus: () => ipcRenderer.invoke('license:status'),
   activateLicense: (token) => ipcRenderer.invoke('license:activate', token),
+  activateLicenseOnline: (clave) => ipcRenderer.invoke('license:activateOnline', clave),
+  releaseLicense: () => ipcRenderer.invoke('license:release'),
 
   // Client config (LAN)
   getClientConfig: () => ipcRenderer.invoke('clientConfig:get'),
@@ -63,7 +65,9 @@ contextBridge.exposeInMainWorld('api', {
 
   getFirstRunWizardStatus: () => ipcRenderer.invoke('auth:getFirstRunWizardStatus'),
   createFirstAdmin: (email, password) => ipcRenderer.invoke('auth:createFirstAdmin', email, password),
-  resetFirstAdminPassword: () => ipcRenderer.invoke('auth:resetFirstAdminPassword'),
+  resetFirstAdminPassword: (codigo) => ipcRenderer.invoke('auth:resetFirstAdminPassword', codigo),
+  hasRecoveryCode: () => ipcRenderer.invoke('auth:hasRecoveryCode'),
+  generateRecoveryCode: () => ipcRenderer.invoke('auth:generateRecoveryCode'),
 
   login: (u,p) => rpcInvoke('auth:login', [u,p]),
   logout: async () => { lanToken = null; try { await ipcRenderer.invoke('auth:logout'); } catch {} return { ok: true }; },

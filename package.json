@@ -1,6 +1,6 @@
 {
   "name": "mr-smartparking",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "MR SMARTPARKING - Software de parqueadero offline",
   "main": "src/main.js",
   "scripts": {
@@ -12,7 +12,7 @@
     "dist:mac": "electron-builder --mac",
     "dist:linux": "electron-builder --linux",
     "postinstall": "electron-builder install-app-deps || echo postinstall ok",
-    "test": "node --test tests/license.test.js tests/billing.test.js"
+    "test": "node --test tests/license.test.js tests/license-online.test.js tests/auth-recovery.test.js tests/billing.test.js"
   },
   "author": "MR",
   "license": "MIT",
@@ -38,6 +38,12 @@
     ],
     "directories": {
       "output": "dist"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
     },
     "win": {
       "target": [

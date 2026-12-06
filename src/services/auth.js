@@ -5,20 +5,55 @@ const { nowIso } = require('./utils');
 const { ROLES } = require('./constants');
 const MSG = require('./messages');
 
-function hashPassword(password, salt) {
-  const iter = 120000;
+// OWASP 2023 recomienda 600 000 iteraciones para PBKDF2-SHA256. Los hashes viejos
+// (120 000) se siguen validando con sus propias iteraciones y se actualizan al entrar.
+const ITERACIONES = 600000;
+
+function hashPassword(password, salt, iter = ITERACIONES) {
   const keylen = 32;
   const digest = 'sha256';
   const buf = crypto.pbkdf2Sync(password, salt, iter, keylen, digest);
   return `pbkdf2$${digest}$${iter}$${buf.toString('hex')}`;
 }
 
+function iteracionesDe(stored) {
+  const partes = String(stored || '').split('$');
+  const iter = Number(partes[2]);
+  return partes[0] === 'pbkdf2' && partes[1] === 'sha256' && Number.isInteger(iter) && iter >= 1000 && iter <= 10000000 ? iter : null;
+}
+
 function verifyPassword(password, salt, stored) {
-  const hp = Buffer.from(hashPassword(password, salt));
+  const iter = iteracionesDe(stored);
+  if (!iter) return false;
+  const hp = Buffer.from(hashPassword(password, salt, iter));
   const st = Buffer.from(String(stored || ''));
   // timingSafeEqual lanza error si las longitudes difieren (p. ej. hash corrupto).
   if (hp.length !== st.length) return false;
   return crypto.timingSafeEqual(hp, st);
+}
+
+/** Código de recuperación del administrador: 16 símbolos sin 0/O/1/I/L (~79 bits). */
+function nuevoCodigoRecuperacion() {
+  const alfabeto = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+  let out = '';
+  for (let i = 0; i < 16; i++) out += alfabeto[crypto.randomInt(alfabeto.length)];
+  return out.match(/.{4}/g).join('-');
+}
+
+function normalizarCodigo(texto) {
+  const limpio = String(texto || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return (limpio.match(/.{1,4}/g) || []).join('-');
+}
+
+const META_RECOVERY_HASH = 'admin_recovery_hash';
+const META_RECOVERY_SALT = 'admin_recovery_salt';
+
+function guardarCodigoRecuperacion() {
+  const codigo = nuevoCodigoRecuperacion();
+  const salt = crypto.randomBytes(16).toString('hex');
+  db.run('INSERT OR REPLACE INTO meta(key, value) VALUES(?,?)', [META_RECOVERY_SALT, salt]);
+  db.run('INSERT OR REPLACE INTO meta(key, value) VALUES(?,?)', [META_RECOVERY_HASH, hashPassword(codigo, salt)]);
+  return codigo;
 }
 
 /** Contraseña temporal aleatoria (antes era siempre 123456 / admin123). */
@@ -96,6 +131,10 @@ async function login(email, password) {
   if (!u || Number(u.is_active) !== 1) return { ok:false, message: MSG.LOGIN_FAILED };
   const ok = verifyPassword(password || '', u.salt, u.password_hash);
   if (!ok) return { ok:false, message: MSG.LOGIN_FAILED };
+  if (iteracionesDe(u.password_hash) < ITERACIONES) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    db.run('UPDATE users SET password_hash=?, salt=? WHERE email=?', [hashPassword(password, salt), salt, u.email]);
+  }
   return { ok:true, user:{ email:u.email, role:u.role } };
 }
 
@@ -242,41 +281,53 @@ async function createFirstAdmin(email, password) {
   }
 
   db.run('INSERT OR REPLACE INTO meta(key, value) VALUES(?,?)', [META_FIRST_RUN_WIZARD, '1']);
-  return { ok: true };
+  // Se muestra una sola vez: es la única forma de recuperar la clave del administrador.
+  return { ok: true, recoveryCode: guardarCodigoRecuperacion() };
 }
 
-const RESET_FILE_NAME = 'RESTABLECER_ADMIN.txt';
-
 /**
- * Recuperación de la clave del administrador.
- * Antes: un botón en el login ponía admin123 al primer admin SIN pedir nada.
- * Ahora: solo funciona si existe el archivo RESTABLECER_ADMIN.txt en la carpeta
- * de datos de la app. Crear ese archivo exige acceso al sistema operativo de
- * ESTE PC (no se puede hacer desde la red ni desde la pantalla de login).
- * La clave nueva es aleatoria y el archivo se borra tras usarlo.
- * @param {string} userDataPath - Carpeta userData de Electron
+ * Recuperación de la clave del administrador (auditoría A4).
+ * Antes bastaba crear el archivo RESTABLECER_ADMIN.txt en la carpeta de datos, y la propia
+ * pantalla decía dónde: un cajero con el mismo usuario de Windows se volvía admin.
+ * Ahora exige el código de recuperación que el dueño recibió una sola vez (se guarda solo
+ * su hash). El código sirve una vez: después de usarlo hay que generar otro.
+ * @param {string} codigo - Código de recuperación (con o sin guiones)
  * @returns {{ ok: boolean, message?: string, email?: string, tempPassword?: string }}
  */
-function resetFirstAdminPassword(userDataPath) {
-  const fs = require('fs');
-  const path = require('path');
-  const marker = path.join(String(userDataPath || ''), RESET_FILE_NAME);
-  if (!userDataPath || !fs.existsSync(marker)) {
+function resetFirstAdminPassword(codigo) {
+  const hash = db.get('SELECT value FROM meta WHERE key=?', [META_RECOVERY_HASH])?.value;
+  const salt = db.get('SELECT value FROM meta WHERE key=?', [META_RECOVERY_SALT])?.value;
+  if (!hash || !salt) {
     return {
       ok: false,
-      message:
-        `Por seguridad, para restablecer la clave crea un archivo vacío llamado ${RESET_FILE_NAME} ` +
-        `en esta carpeta del PC y vuelve a pulsar el botón: ${userDataPath}`,
+      message: 'Este equipo no tiene código de recuperación. Pide al administrador que entre y lo genere en Usuarios, o comunícate con URVICOD.',
     };
+  }
+  if (!verifyPassword(normalizarCodigo(codigo), salt, hash)) {
+    return { ok: false, message: 'El código de recuperación no es correcto.' };
   }
   const admin = db.get('SELECT email FROM users WHERE role=? AND is_active=1 ORDER BY created_at ASC LIMIT 1', [ROLES.ADMIN]);
   if (!admin) return { ok: false, message: 'No hay usuario administrador en el sistema.' };
   const tempPassword = randomTempPassword();
-  const salt = crypto.randomBytes(16).toString('hex');
-  const password_hash = hashPassword(tempPassword, salt);
-  db.run('UPDATE users SET password_hash=?, salt=? WHERE email=?', [password_hash, salt, admin.email]);
-  try { fs.unlinkSync(marker); } catch {}
+  const nuevaSalt = crypto.randomBytes(16).toString('hex');
+  db.run('UPDATE users SET password_hash=?, salt=? WHERE email=?', [hashPassword(tempPassword, nuevaSalt), nuevaSalt, admin.email]);
+  db.run('DELETE FROM meta WHERE key IN (?, ?)', [META_RECOVERY_HASH, META_RECOVERY_SALT]);
   return { ok: true, email: admin.email, tempPassword };
+}
+
+/** true si ya hay un código de recuperación guardado. */
+function hasRecoveryCode() {
+  return !!db.get('SELECT value FROM meta WHERE key=?', [META_RECOVERY_HASH])?.value;
+}
+
+/**
+ * Genera un código de recuperación nuevo (reemplaza el anterior). Solo ADMIN y solo en este PC
+ * (no está en el RPC de la red local, para que el código no viaje por la red).
+ */
+function generateRecoveryCode(actorEmail) {
+  const chk = requireAdmin(actorEmail);
+  if (!chk.ok) return chk;
+  return { ok: true, recoveryCode: guardarCodigoRecuperacion() };
 }
 
 module.exports = {
@@ -291,4 +342,8 @@ module.exports = {
   getFirstRunWizardStatus,
   createFirstAdmin,
   resetFirstAdminPassword,
+  hasRecoveryCode,
+  generateRecoveryCode,
+  hashPassword,
+  verifyPassword,
 };

@@ -40,6 +40,14 @@ module.exports = {
   LICENSE_WRONG_VERSION: 'Esta licencia no cubre esta versión del programa.',
   LICENSE_WRONG_MACHINE: 'Esta licencia no es válida para este equipo.',
   LICENSE_EMPTY: 'Pega la licencia que te envió el administrador.',
+  LICENSE_KEY_FORMAT: 'La clave de producto tiene la forma SMPK-XXXX-XXXX-XXXX. Revísala.',
+  LICENSE_OFFLINE: 'No hay conexión con el servidor de licencias. Revisa el internet o usa la activación manual.',
+  LICENSE_SERVER_ERROR: 'El servidor de licencias no respondió bien. Intenta más tarde.',
+  LICENSE_RELEASED: 'Esta licencia se liberó para usarla en otro computador. Actívala de nuevo con tu clave de producto.',
+  LICENSE_REVOKED: 'Esta licencia fue anulada. Comunícate con URVICOD.',
+  LICENSE_REVOKED_NOTICE: 'URVICOD anuló esta licencia: el programa sigue funcionando, pero ya no recibe actualizaciones.',
+  LICENSE_TAMPERED: 'El archivo de licencia fue modificado o copiado de otro equipo. Activa de nuevo con tu clave de producto.',
+  LICENSE_RELEASE_MANUAL: 'Esta licencia no se activó con clave de producto. Para moverla, pide el traslado a URVICOD.',
 
   // Tickets / reports
   TICKET_NOT_FOUND: 'Ticket no encontrado.',

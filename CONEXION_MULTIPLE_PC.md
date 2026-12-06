@@ -69,10 +69,13 @@ Si tienes dudas sobre la IP del servidor: en el PC que está en modo HOST, en Co
 
 ## ¿Olvidaste la contraseña del administrador?
 
-1. En el PC servidor, abre la carpeta de datos de la app (aparece en el mensaje al pulsar
-   "¿Olvidaste tu contraseña?").
-2. Crea ahí un archivo vacío llamado `RESTABLECER_ADMIN.txt`.
-3. Vuelve a pulsar el botón: se genera una **clave temporal aleatoria** y el archivo se borra.
-4. Entra y cambia la clave.
+Al crear el administrador, el programa muestra **una sola vez** un código de recuperación
+(forma `XXXX-XXXX-XXXX-XXXX`). Guárdalo fuera del computador (papel, gestor de contraseñas).
 
-Así solo puede restablecer la clave quien tiene acceso físico/al sistema operativo de ese PC.
+1. En la pantalla de inicio pulsa "¿Olvidaste tu contraseña?" y escribe el código.
+2. Se genera una **clave temporal aleatoria**. Entra y cámbiala.
+3. El código sirve una sola vez: entra a Configuración → Licencia y seguridad y genera uno nuevo.
+
+Si perdiste el código y la contraseña, comunícate con URVICOD. (Hasta la versión 0.5 bastaba
+crear el archivo `RESTABLECER_ADMIN.txt`; eso se quitó porque cualquier usuario del PC podía
+hacerlo y quedar como administrador.)

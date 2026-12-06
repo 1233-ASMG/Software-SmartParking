@@ -115,6 +115,7 @@ async function doLogin() {
   if (loginView) loginView.classList.add('hidden');
   if (appView) appView.classList.remove('hidden');
   applyRoleUI();
+  refreshLicenseInfo();
   try {
     await loadSettings();
     await loadPrinters();
@@ -178,11 +179,27 @@ function attachLoginHandlers() {
     btnForgot.addEventListener('click', async function() {
       if (hint) hint.textContent = '';
       if (typeof window.api === 'undefined' || typeof window.api.resetFirstAdminPassword !== 'function') return toast('No disponible');
-      const res = await window.api.resetFirstAdminPassword();
-      if (!res.ok) {
-        if (hint) hint.textContent = res.message || 'No se pudo restablecer.';
-        return toast(res.message || 'No se pudo restablecer');
-      }
+      // Exige el código de recuperación que se mostró al crear el administrador.
+      const modal = await openModal({
+        title: 'Recuperar contraseña del administrador',
+        okText: 'Restablecer',
+        bodyHtml: `
+          <div class="muted" style="margin-bottom:10px;line-height:1.3">
+            Escribe el <b>código de recuperación</b> que se mostró al crear el administrador
+            (forma XXXX-XXXX-XXXX-XXXX). Sirve una sola vez.
+          </div>
+          <label for="recoveryCode">Código de recuperación</label>
+          <input id="recoveryCode" autocomplete="off" spellcheck="false" style="width:100%;font-family:monospace;text-transform:uppercase" />
+        `,
+        onOpen: ()=>{ $('recoveryCode')?.focus(); },
+        onOk: async ()=>{
+          const codigo = $('recoveryCode')?.value?.trim() || '';
+          if (!codigo) return { ok:false, message:'Escribe el código.' };
+          return await window.api.resetFirstAdminPassword(codigo);
+        },
+      });
+      if (!modal.ok) return;
+      const res = modal;
       const uEl = document.getElementById('loginUsername');
       const pEl = document.getElementById('loginPassword');
       if (uEl) uEl.value = res.email || '';
@@ -262,8 +279,43 @@ function fmtCents(cents, currency='COP'){
   catch { return `${currency} ${v.toFixed(2)}`; }
 }
 
+/** Muestra el código de recuperación una sola vez (solo se guarda su hash). */
+async function showRecoveryCode(code){
+  await openModal({
+    title: 'Código de recuperación',
+    okText: 'Ya lo guardé',
+    cancelText: 'Cerrar',
+    bodyHtml: `
+      <div class="muted" style="margin-bottom:10px;line-height:1.3">
+        Guárdalo en un lugar seguro (no en este computador). Es la única forma de recuperar la
+        contraseña del administrador si la olvidas. <b>No se volverá a mostrar.</b>
+      </div>
+      <input id="recoveryShown" value="${escapeHtml(code)}" readonly style="width:100%;font-family:monospace;font-size:20px;font-weight:700;text-align:center" />
+    `,
+    onOpen: ()=>{ $('recoveryShown')?.select(); },
+  });
+}
+
+async function refreshLicenseInfo(){
+  const el = $('licInfo');
+  if (!el || state.role !== 'ADMIN') return;
+  try {
+    const st = await window.api.getLicenseStatus();
+    const partes = [];
+    if (st && st.clave) partes.push('Clave de producto: ' + st.clave);
+    else partes.push('Activada manualmente (sin clave de producto).');
+    if (st && st.aviso) partes.push(st.aviso);
+    el.textContent = partes.join(' · ');
+    const rc = await window.api.hasRecoveryCode();
+    if (rc && rc.ok && !rc.has) {
+      el.textContent += ' · Este equipo no tiene código de recuperación: genéralo ahora.';
+      toast('Genera el código de recuperación en Configuración → Licencia y seguridad.');
+    }
+  } catch {}
+}
+
 // ---------------------
-// Licencias (offline)
+// Licencias
 // ---------------------
 async function ensureLicenseOrPrompt(){
   try {
@@ -278,19 +330,27 @@ async function ensureLicenseOrPrompt(){
       okText: 'Activar',
       cancelText: 'Salir',
       bodyHtml: `
+        ${st && st.reason ? `<div class="muted" style="margin-bottom:10px;color:#fbbf24">${escapeHtml(st.reason)}</div>` : ''}
         <div class="muted" style="margin-bottom:10px;line-height:1.3">
-          Este programa necesita una licencia para este computador.
-          <b>1.</b> Copia el Machine ID y envíalo a tu proveedor.
-          <b>2.</b> Pega abajo el código de activación que te devuelva.
+          Escribe la <b>clave de producto</b> que te entregó URVICOD. Se activa por internet
+          y queda atada a este computador.
         </div>
-        <label for="licMachine">Machine ID (este PC)</label>
-        <div style="display:flex;gap:8px;align-items:center">
-          <input id="licMachine" value="${escapeHtml(machineId)}" readonly style="flex:1;font-family:monospace;font-weight:600" />
-          <button type="button" id="licCopyMachine" class="secondary">Copiar</button>
-        </div>
-        <div class="muted small" style="margin:6px 0 12px">La licencia queda atada a este PC: la de otro computador no sirve aquí.</div>
-        <label for="licToken">Código de activación</label>
-        <textarea id="licToken" rows="6" style="width:100%;resize:vertical;font-family:monospace" spellcheck="false" placeholder="Pega aquí el código de activación"></textarea>
+        <label for="licClave">Clave de producto</label>
+        <input id="licClave" autocomplete="off" spellcheck="false" placeholder="SMPK-XXXX-XXXX-XXXX" style="width:100%;font-family:monospace;text-transform:uppercase" />
+        <details style="margin-top:14px">
+          <summary class="muted" style="cursor:pointer">¿Sin internet? Activación manual</summary>
+          <div class="muted small" style="margin:8px 0;line-height:1.3">
+            <b>1.</b> Copia el Machine ID y envíalo a URVICOD.
+            <b>2.</b> Pega abajo el código de activación que te devuelvan.
+          </div>
+          <label for="licMachine">Machine ID (este PC)</label>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input id="licMachine" value="${escapeHtml(machineId)}" readonly style="flex:1;font-family:monospace;font-weight:600" />
+            <button type="button" id="licCopyMachine" class="secondary">Copiar</button>
+          </div>
+          <label for="licToken" style="margin-top:8px">Código de activación</label>
+          <textarea id="licToken" rows="5" style="width:100%;resize:vertical;font-family:monospace" spellcheck="false" placeholder="Pega aquí el código de activación"></textarea>
+        </details>
       `,
       onOpen: ()=>{
         try {
@@ -299,13 +359,14 @@ async function ensureLicenseOrPrompt(){
             try { await navigator.clipboard.writeText(machineId); btn.textContent = 'Copiado'; }
             catch { $('licMachine')?.select(); }
           };
-          $('licToken')?.focus();
+          $('licClave')?.focus();
         } catch {}
       },
       onOk: async ()=>{
+        const clave = $('licClave')?.value?.trim() || '';
         const token = $('licToken')?.value?.trim() || '';
-        if (!token) return { ok:false, message:'Pega la licencia.' };
-        const r = await window.api.activateLicense(token);
+        if (!clave && !token) return { ok:false, message:'Escribe la clave de producto (o pega el código de activación).' };
+        const r = clave ? await window.api.activateLicenseOnline(clave) : await window.api.activateLicense(token);
         if (!r.ok) return { ok:false, message: r.message||'No se pudo activar' };
         return { ok:true };
       }
@@ -636,8 +697,8 @@ async function loadExitCalc(){
 
   const c = res.calc;
   $('exitDetail').innerHTML = `
-    <div class="line"><b>Placa</b><span>${c.plate}</span></div>
-    <div class="line"><b>Tipo</b><span>${c.vehicleType}</span></div>
+    <div class="line"><b>Placa</b><span>${escapeHtml(c.plate)}</span></div>
+    <div class="line"><b>Tipo</b><span>${escapeHtml(c.vehicleType)}</span></div>
     <div class="sep"></div>
     <div class="line"><b>Entrada</b><span>${fmtDate(c.entry_time)}</span></div>
     <div class="line"><b>Salida</b><span>${fmtDate(c.exit_time)}</span></div>
@@ -658,14 +719,16 @@ function buildTicketHtml(tx){
   const s = state.settings || {};
   const companyName = (s.ticket_company_name || '').trim() || (s.ticket_header || 'MR SMARTPARKING');
   const nit = (s.ticket_nit || '').trim();
-  const logoHtml = s.ticket_logo ? `<div style="text-align:center;margin-bottom:6px;"><img src="${(s.ticket_logo || '').replace(/"/g, '&quot;')}" alt="" style="max-width:120px;max-height:56px;object-fit:contain;" /></div>` : '';
+  // Solo imágenes embebidas (data:image/...): una URL externa o javascript: no entra al ticket.
+  const logo = String(s.ticket_logo || '');
+  const logoHtml = /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(logo) ? `<div style="text-align:center;margin-bottom:6px;"><img src="${escapeHtml(logo)}" alt="" style="max-width:120px;max-height:56px;object-fit:contain;" /></div>` : '';
   return `
     ${logoHtml}
     <h2 style="text-align:center;margin:6px 0;">${escapeHtml(companyName)}</h2>
     ${nit ? `<div style="text-align:center;font-size:12px;margin-bottom:6px;">NIT ${escapeHtml(nit)}</div>` : ''}
-    ${tx.ticket_no ? `<div style="text-align:center;margin-bottom:6px;"><b>Ticket #${tx.ticket_no}</b></div>` : ''}
-    <div class="line"><b>Placa</b><span>${tx.plate}</span></div>
-    <div class="line"><b>Tipo</b><span>${tx.vehicleType}</span></div>
+    ${tx.ticket_no ? `<div style="text-align:center;margin-bottom:6px;"><b>Ticket #${escapeHtml(tx.ticket_no)}</b></div>` : ''}
+    <div class="line"><b>Placa</b><span>${escapeHtml(tx.plate)}</span></div>
+    <div class="line"><b>Tipo</b><span>${escapeHtml(tx.vehicleType)}</span></div>
     <div class="sep"></div>
     <div class="line"><b>Entrada</b><span>${fmtDate(tx.entry_time)}</span></div>
     <div class="line"><b>Salida</b><span>${fmtDate(tx.exit_time)}</span></div>
@@ -673,9 +736,9 @@ function buildTicketHtml(tx){
     <div class="line"><b>Tiempo cobrado</b><span>${formatDuration(tx.billed_minutes)}</span></div>
     <div class="sep"></div>
     <div class="line" style="font-size:15px;"><b>Total</b><span><b>${fmtCents(tx.amount_cents, tx.currency || (state.settings && state.settings.currency) || 'COP')}</b></span></div>
-    <div class="line"><b>Pago</b><span>${tx.paymentMethod}</span></div>
+    <div class="line"><b>Pago</b><span>${escapeHtml(tx.paymentMethod)}</span></div>
     <div class="sep"></div>
-    <div style="text-align:center;font-size:12px;">${s.ticket_footer || ''}</div>
+    <div style="text-align:center;font-size:12px;">${escapeHtml(s.ticket_footer || '')}</div>
   `;
 }
 
@@ -1487,6 +1550,7 @@ async function init(){
       $('wizardHint').textContent = res.message || 'No se pudo crear el usuario.';
       return;
     }
+    if (res.recoveryCode) await showRecoveryCode(res.recoveryCode);
     $('wizardView').classList.add('hidden');
     $('loginView').classList.remove('hidden');
     toast('Usuario administrador creado. Inicia sesión.');
@@ -1891,6 +1955,21 @@ $('btnSaveLan').onclick = async () => {
     $('passDialog').close();
     $('oldPass').value=''; $('newPass').value=''; $('newPass2').value='';
     toast('Clave cambiada');
+  };
+
+  // licencia y código de recuperación (solo admin, en este PC)
+  $('btnRecoveryCode').onclick = async ()=>{
+    if (!confirm('Se generará un código nuevo y el anterior dejará de servir. ¿Continuar?')) return;
+    const r = await window.api.generateRecoveryCode();
+    if (!r.ok) return toast(r.message||'No se pudo');
+    await showRecoveryCode(r.recoveryCode);
+  };
+  $('btnReleaseLicense').onclick = async ()=>{
+    if (!confirm('Esta licencia se liberará para usarla en otro computador y este dejará de funcionar. ¿Continuar?')) return;
+    const r = await window.api.releaseLicense();
+    if (!r.ok) return toast(r.message||'No se pudo liberar');
+    alert('Licencia liberada. Ya puedes activarla en el otro computador con la misma clave de producto.');
+    window.location.reload();
   };
 
   // backup

@@ -22,6 +22,17 @@ function licenseActive() {
     return false;
   }
 }
+/**
+ * Acciones delicadas que solo se hacen en este PC (no por la red): exigen sesión local de ADMIN.
+ * Antes backup:*, db:* no pedían sesión: cualquiera podía restaurar o exportar la base (auditoría M8).
+ */
+function requireLocalAdmin() {
+  const s = session.getLocalSession();
+  if (!s) return { ok: false, message: 'No autorizado. Inicia sesión de nuevo.' };
+  if (auth.getUserRole(s.email) !== 'ADMIN') return { ok: false, message: 'Solo el administrador puede hacer esto.' };
+  return null;
+}
+
 const tariffs = require('./services/tariffs');
 const { getHandlers } = require('./services/rpcHandlers');
 
@@ -116,6 +127,11 @@ app.whenReady().then(async () => {
 
   await startHostIfNeeded();
   createWindow();
+
+  // Verificación mensual silenciosa de la licencia (plan B). Sin internet no bloquea nada.
+  const verificar = () => license.verifyIfDue(app.getPath('userData'), app.getVersion()).catch(() => {});
+  setTimeout(verificar, 20 * 1000);
+  setInterval(verificar, 12 * 60 * 60 * 1000);
 });
 
 app.on('window-all-closed', () => {
@@ -136,11 +152,36 @@ ipcMain.handle('app:info', async () => ({
 ipcMain.handle('license:machineId', async () => ({ ok: true, machine_id: license.getMachineId() }));
 ipcMain.handle('license:status', async () => license.getStatus(app.getPath('userData')));
 ipcMain.handle('license:activate', async (_e, token) => license.activate(app.getPath('userData'), token));
+ipcMain.handle('license:activateOnline', async (_e, clave) => license.activateOnline(app.getPath('userData'), String(clave || ''), app.getVersion()));
+ipcMain.handle('license:release', async () => {
+  const deny = requireLocalAdmin();
+  if (deny) return deny;
+  const res = await license.releaseOnline(app.getPath('userData'), app.getVersion());
+  if (res && res.ok) session.setLocalSession(null);
+  return res;
+});
 
 // Wizard primera instalación (pre-login)
 ipcMain.handle('auth:getFirstRunWizardStatus', async () => auth.getFirstRunWizardStatus());
 ipcMain.handle('auth:createFirstAdmin', async (_e, email, password) => auth.createFirstAdmin(email, password));
-ipcMain.handle('auth:resetFirstAdminPassword', () => auth.resetFirstAdminPassword(app.getPath('userData')));
+ipcMain.handle('auth:resetFirstAdminPassword', (_e, codigo) => {
+  // Mismo límite de intentos que el login: el código no se puede adivinar a fuerza bruta.
+  const key = 'recovery';
+  if (session.loginBlocked(key)) return { ok: false, message: 'Demasiados intentos. Espera 5 minutos.' };
+  const res = auth.resetFirstAdminPassword(String(codigo || ''));
+  session.registerLoginResult(key, !!(res && res.ok));
+  return res;
+});
+ipcMain.handle('auth:hasRecoveryCode', async () => {
+  const deny = requireLocalAdmin();
+  if (deny) return deny;
+  return { ok: true, has: auth.hasRecoveryCode() };
+});
+ipcMain.handle('auth:generateRecoveryCode', async () => {
+  const deny = requireLocalAdmin();
+  if (deny) return deny;
+  return auth.generateRecoveryCode(session.getLocalSession().email);
+});
 
 // Client config (LAN)
 ipcMain.handle('clientConfig:get', async () => ({ ok: true, config: clientConfig.loadConfig() }));
@@ -180,12 +221,14 @@ ipcMain.handle('auth:logout', async () => {
 });
 
 // Backup (solo local)
-ipcMain.handle('backup:list', async () => backup.listBackups());
-ipcMain.handle('backup:export', async (_e, folderPath) => backup.exportToFolder(folderPath));
-ipcMain.handle('backup:restore', async (_e, filePath) => backup.restoreFromFile(filePath));
+ipcMain.handle('backup:list', async () => requireLocalAdmin() || backup.listBackups());
+ipcMain.handle('backup:export', async (_e, folderPath) => requireLocalAdmin() || backup.exportToFolder(folderPath));
+ipcMain.handle('backup:restore', async (_e, filePath) => requireLocalAdmin() || backup.restoreFromFile(filePath));
 
 // DB export/import (local)
 ipcMain.handle('db:export', async () => {
+  const deny = requireLocalAdmin();
+  if (deny) return deny;
   const { canceled, filePath } = await dialog.showSaveDialog({
     title: 'Exportar base de datos',
     defaultPath: 'mr-smartparking.db',
@@ -197,6 +240,8 @@ ipcMain.handle('db:export', async () => {
 });
 
 ipcMain.handle('db:import', async () => {
+  const deny = requireLocalAdmin();
+  if (deny) return deny;
   const { canceled, filePaths } = await dialog.showOpenDialog({
     title: 'Importar base de datos',
     filters: [{ name: 'DB', extensions: ['db'] }],
@@ -263,7 +308,9 @@ ipcMain.handle('print:listPrinters', async () => {
 function wrapTicketHtml(html, paperWidth) {
   const width = paperWidth === '58' ? '58mm' : '80mm';
   // Estilos básicos para impresión en ticket
+  // CSP: el ticket no ejecuta scripts ni carga nada externo (solo imágenes data:).
   return `<!doctype html><html><head><meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
   <style>
     @page { margin: 6mm; }
     body { font-family: Arial, sans-serif; width: ${width}; }
@@ -277,7 +324,7 @@ const PRINT_TIMEOUT_MS = 120000;
 async function printWindowsTicket({ html, printerName, paperWidth }) {
   const win = new BrowserWindow({
     show: false,
-    webPreferences: { contextIsolation: true },
+    webPreferences: { contextIsolation: true, sandbox: true, javascript: false, nodeIntegration: false },
   });
 
   const wrapped = wrapTicketHtml(html, paperWidth);
@@ -374,6 +421,8 @@ async function printEscposTicket({ conn, printerName, ip, port, text }) {
 }
 
 ipcMain.handle('print:ticket', async (_e, payload) => {
+  // En modo cliente LAN no hay sesión local (se inicia en el servidor), así que aquí se exige licencia.
+  if (!licenseActive()) return { ok: false, message: 'Activa la licencia para usar el software.' };
   try {
     const s = await settings.getSettings();
     const mode = payload?.mode || s.print_mode || 'WINDOWS';
